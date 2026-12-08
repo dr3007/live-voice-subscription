@@ -140,6 +140,10 @@ hermes plugins validate .
 silence, waits for the session to start, holds it for 4 s and hangs up. It is the same test
 behind the Settings "Test" button and `/livevoice test`.
 
+## Maintainer
+
+Hamood Alqahtani ([@dr3007](https://github.com/dr3007) on GitHub, [@hq_6611](https://x.com/hq_6611) on X). Bugs and feature requests: [GitHub issues](https://github.com/dr3007/live-voice-subscription/issues).
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
