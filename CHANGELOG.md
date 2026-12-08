@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.0 — faster call start, per-call timings
+
+- **Faster call start:** the bridge keeps one pre-started worker ready. It has its imports loaded and a Hermes runtime already launched, which takes about 0.7 s off every call start.
+  - The waiting worker holds no credential and no provider session. The sign-in is read only when a call arrives, and the native contract check still runs at that moment.
+  - The spare is replaced every 10 minutes, so it never holds an old Hermes runtime for long.
+  - If the spare fails or holds an old runtime, a fresh worker is used automatically.
+- **Grok connects in parallel:** the bridge answers the app's WebRTC offer at once and connects to Grok while the app finishes its own handshake. The app still only hears "started" once Grok is really connected, and a failed Grok start still ends the call with the same safe error code. Request checks (voice, instructions) still run before the answer.
+- **Per-call timing receipts:** event names and seconds only, never audio or text. Stored in `~/.local/state/live-voice-subscription/calls/` (last 40) and shown by the new `/livevoice timings`.
+- **Hermes 0.23 module path:** the native voice contract is imported from `speech.voice.live`, falling back to the old `tools.voice_live`.
+- 94 tests.
+
 ## 1.0.0 — Live Voice Subscription
 
 Renamed from `native-subscription-voice` 0.4.4. It now supports ChatGPT and Grok equally.

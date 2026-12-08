@@ -139,6 +139,15 @@ class GrokProvider:
                 raise AdapterError("grok_closed")
             await asyncio.wait_for(self.ws.send_json(frame), 3)
 
+    def validate(self, session):
+        """Cheap request checks the bridge runs before answering the app."""
+        voice = session.get("audio", {}).get("output", {}).get("voice", "eve")
+        if voice not in PROVIDERS["grok"]["voices"]:
+            raise AdapterError("unsupported_grok_voice")
+        instructions = session.get("instructions", "")
+        if not isinstance(instructions, str) or len(instructions.encode()) > 16384:
+            raise AdapterError("invalid_instructions")
+
     async def start(self, session):
         if self.attempted:
             raise AdapterError("grok_start_already_attempted")

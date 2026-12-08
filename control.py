@@ -25,7 +25,8 @@ USAGE = """Live Voice Subscription: /livevoice [command]
   /livevoice app grok eve        Only the Hermes apps (desktop + mobile)
   /livevoice discord chatgpt     Only Discord voice channels
   /livevoice voices              List the voices for each provider
-  /livevoice test [grok|chatgpt] Make a short real connection test"""
+  /livevoice test [grok|chatgpt] Make a short real connection test
+  /livevoice timings             Where the last calls spent their time"""
 
 
 def _config():
@@ -127,6 +128,8 @@ def handle(raw_args=""):
     if words[0] == "voices":
         return "\n".join(f"{p['label']}: {', '.join(v.title() for v in p['voices'])} (default {p['default_voice'].title()})"
                          for p in PROVIDERS.values())
+    if words[0] in ("timings", "timing", "speed"):
+        return timings()
     if words[0] == "test":
         result = test(words[1] if len(words) > 1 else None)
         label = PROVIDERS.get(str(result.get("provider")), {}).get("label", "Voice")
@@ -145,6 +148,20 @@ def handle(raw_args=""):
         return f"Not saved: {exc}"
     except Exception as exc:
         return f"Not saved: {type(exc).__name__}"
+
+
+def timings(limit=5):
+    try:
+        if __package__:
+            from . import telemetry
+        else:
+            import telemetry
+        calls = telemetry.recent(limit)
+    except Exception as exc:
+        return f"No timing data ({type(exc).__name__})."
+    if not calls:
+        return "No calls recorded yet. Make a live voice call, then try again."
+    return "Recent live voice calls:\n" + "\n".join(telemetry.summarize(c) for c in calls)
 
 
 def describe_current():

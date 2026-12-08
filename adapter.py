@@ -10,6 +10,7 @@ import uuid
 
 from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
 from ice_policy import gather_scope
+from telemetry import NullTimeline
 
 
 class AdapterError(RuntimeError):
@@ -39,8 +40,11 @@ def context_frames(text, delegation=None, channel="speakable"):
 
 
 class NativeCall:
-    def __init__(self, upstream):
+    def __init__(self, upstream, timeline=None):
         self.upstream = upstream
+        self.timeline = timeline or NullTimeline()
+        self.last_role = None
+        self.answered = set()
         self.id = "native_" + uuid.uuid4().hex
         self.client = RTCPeerConnection(RTCConfiguration(iceServers=[]))
         self.provider = RTCPeerConnection(RTCConfiguration(iceServers=[]))
@@ -55,6 +59,7 @@ class NativeCall:
         self.close_task = None
         self.commands = asyncio.Queue(maxsize=32)
         self.transcript_parts = {"user": "", "assistant": ""}
+        self.upstream_ready = None
 
         @self.client.on("track")
         def microphone(track):
@@ -131,7 +136,13 @@ class NativeCall:
             async with asyncio.timeout(25):
                 await self.client.setRemoteDescription(RTCSessionDescription(sdp, "offer"))
                 if self.native_audio:
-                    await self.upstream.start(session)
+                    # The provider connects while the app finishes its own WebRTC
+                    # handshake: the answer goes back now, session.started still comes
+                    # only from the real provider connection (see read()).
+                    validate = getattr(self.upstream, "validate", None)
+                    if validate is not None:
+                        validate(session)
+                    self.upstream_ready = self.spawn(self.upstream.start(session))
                     self.client.addTrack(self.upstream.output)
                 else:
                     offer = await self.provider.createOffer()
@@ -157,14 +168,24 @@ class NativeCall:
         self.transcript_parts[role] += text
         if len(self.transcript_parts[role]) > 32768:
             raise AdapterError("transcript limit")
+        if text and role != self.last_role:
+            self.timeline.event("user_text" if role == "user" else "reply_text")
+            self.last_role = role
         ms = int((time.monotonic() - self.started_at) * 1000)
         self.emit({
             "type": "session.input_transcript.delta" if role == "user" else "session.output_transcript.delta",
             "delta": text, "start_ms": ms, "end_ms": ms,
         })
 
+    async def wait_upstream(self):
+        if self.upstream_ready is not None:
+            await asyncio.wait_for(asyncio.shield(self.upstream_ready), 25)
+
     async def read(self):
         try:
+            await self.wait_upstream()
+            if self.upstream_ready is not None:
+                self.timeline.mark("provider_ready")
             while not self.closed:
                 frame = await self.upstream.receive()
                 if frame is None:
@@ -172,6 +193,7 @@ class NativeCall:
                     return
                 kind = frame.get("type")
                 if kind == "session.started":
+                    self.timeline.mark("session_started")
                     self.emit({"type": "session.started", "session": {"id": self.id}})
                 elif kind in {"input_transcript.added", "output_transcript.added"}:
                     self.transcript("user" if kind.startswith("input") else "assistant", frame["item"]["text"])
@@ -197,6 +219,7 @@ class NativeCall:
                         raise AdapterError("delegation limit")
                     self.seen_delegations.add(ident)
                     self.delegations.add(ident)
+                    self.timeline.event("delegation_created")
                     self.emit({"type": "session.delegation.created", "delegation": {
                         "id": ident, "type": "delegation", "target": "client",
                     }})
@@ -210,17 +233,22 @@ class NativeCall:
                 # authorize a Hermes task or a second execution environment.
         except asyncio.CancelledError:
             raise
+        except TimeoutError:
+            await self.close("provider_start_timeout")
         except AdapterError as exc:
             # Fixed local codes only: never forward provider payloads or secrets.
             reason = str(exc)
             safe = {'grok_audio_limit', 'grok_disconnected', 'grok_provider_error',
-                    'grok_response_failed', 'grok_transcription_failed'}
+                    'grok_response_failed', 'grok_transcription_failed',
+                    'grok_subscription_credential_unavailable', 'grok_subscription_credential_required',
+                    'grok_redirect_refused', 'grok_startup_protocol_error', 'grok_startup_event_limit'}
             await self.close(reason if reason in safe else 'provider_protocol_error')
         except Exception:
             await self.close("provider_protocol_error")
 
     async def write(self):
         try:
+            await self.wait_upstream()
             while not self.closed:
                 event = await self.commands.get()
                 if not isinstance(event, dict):
@@ -243,6 +271,9 @@ class NativeCall:
                 ident = event.get("delegation_id")
                 if ident is not None and ident not in self.delegations:
                     raise AdapterError("unknown delegation")
+                if kind == "session.commentary.append" and ident is not None and ident not in self.answered:
+                    self.answered.add(ident)
+                    self.timeline.event("result_from_hermes")
                 for frame in context_frames(event.get("content"), ident, channels[kind]):
                     await asyncio.wait_for(self.upstream.send(frame), 3)
         except asyncio.CancelledError:
@@ -252,6 +283,7 @@ class NativeCall:
 
     async def close(self, reason="close_requested"):
         if self.close_task is None:
+            self.timeline.note("close_reason", reason)
             self.emit({"type": "session.closed", "reason": reason})
             self.closed = True
             self.close_task = asyncio.create_task(self.release())

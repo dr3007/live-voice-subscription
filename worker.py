@@ -1,41 +1,76 @@
-"""One process per native call. Parent enforces startup/lifetime/exit deadlines."""
+"""One process per native call. Parent enforces startup/lifetime/exit deadlines.
+
+The bridge may start this process before a call arrives (a "spare"). Until the
+call's payload arrives on stdin it only has its imports loaded and one waiting
+credential helper (which has read nothing). Each call still gets a fresh
+process; nothing is shared between calls.
+"""
 import asyncio
 import json
 import sys
+import time
 from adapter import AdapterError, NativeCall
-from credential_reader import credential_reader, grok_credential_reader
+import credential_reader
+from credential_reader import credential_reader as chatgpt_credentials, grok_credential_reader
+from grok_provider import GrokProvider
 from ice_policy import install
 from provider import SubscriptionProvider
+import telemetry
 
 
-async def run(payload):
+async def run(payload, timeline):
     install()
+
+    def timed(reader):
+        async def read():
+            result = await reader()
+            timeline.mark("credential_ready")
+            return result
+        return read
+
     if payload["session"]["model"] == "grok-voice-latest":
-        from grok_provider import GrokProvider
-        provider = GrokProvider(grok_credential_reader)
+        provider = GrokProvider(timed(grok_credential_reader))
+        timeline.provider = "grok"
     else:
-        provider = SubscriptionProvider(credential_reader)
-    call = NativeCall(provider)
+        provider = SubscriptionProvider(timed(chatgpt_credentials))
+        timeline.provider = "chatgpt"
+    call = NativeCall(provider, timeline=timeline)
     try:
         answer = await call.start(payload["transport"]["sdp"], payload["session"])
+        timeline.mark("answer_ready")
         print(json.dumps(answer), flush=True)
         while not call.closed:
             await asyncio.sleep(.1)
         if call.close_task:
             await asyncio.wait_for(asyncio.shield(call.close_task), 8)
     except AdapterError as exc:
+        timeline.note("error", str(exc))
         print(json.dumps({"error": str(exc)}), flush=True)
     except Exception:
+        timeline.note("error", "native_voice_worker_failed")
         print(json.dumps({"error": "native_voice_worker_failed"}), flush=True)
     finally:
         try:
             await asyncio.wait_for(call.close(), 8)
         except Exception:
             pass  # Parent kills an unresponsive child; never reuse its sockets.
+        await credential_reader.discard_prewarm()
+        timeline.save()
+
+
+async def main():
+    await credential_reader.prewarm()
+    loop = asyncio.get_running_loop()
+    raw = await loop.run_in_executor(None, sys.stdin.buffer.readline, 524289)
+    if not raw:
+        await credential_reader.discard_prewarm()
+        return  # Spare retired by the bridge before any call.
+    if len(raw) > 524288:
+        await credential_reader.discard_prewarm()
+        raise SystemExit(2)
+    timeline = telemetry.Timeline()
+    await run(json.loads(raw), timeline)
 
 
 if __name__ == "__main__":
-    raw = sys.stdin.buffer.readline(524289)
-    if len(raw) > 524288:
-        raise SystemExit(2)
-    asyncio.run(run(json.loads(raw)))
+    asyncio.run(main())
