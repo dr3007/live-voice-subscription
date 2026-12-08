@@ -69,6 +69,50 @@ and is used for both providers.
   design: the bridge never opens a public port. Without Tailscale the call sets up, but
   then drops with "connection was lost". On the Mac itself, nothing extra is needed.
 
+## Step 0: Hermes sign-in routes (pull before setting up the plugin)
+
+Live voice needs two Hermes sign-in routes that are not in a Hermes release yet. They are
+in an open pull request:
+**[NousResearch/hermes-agent#166296](https://github.com/NousResearch/hermes-agent/pull/166296)**.
+
+- `credentialed_provider_websocket`: Hermes opens the live call's websocket with your
+  ChatGPT or Grok sign-in. The plugin never holds the token, as Hermes plugin catalog rule 11
+  requires.
+- `xai-oauth` for plugins: the Grok sign-in route. It never falls back to a paid `XAI_API_KEY`.
+
+Until that PR is merged and released, pull it into your Hermes install first. The patch goes on
+its own branch, and Hermes's updater is told to keep that branch and merge new releases into it:
+
+```bash
+cd "$(hermes --version | sed -n 's/^Install directory: //p')"   # usually ~/.hermes/hermes-agent
+git switch -c live-voice-signin-routes
+git fetch https://github.com/NousResearch/hermes-agent.git pull/166296/head
+git cherry-pick FETCH_HEAD
+hermes config set updates.parked_branch_strategy update_in_place
+# then restart the Hermes gateway (e.g. /restart from chat)
+```
+
+Check that the routes are present:
+
+```bash
+cd "$(hermes --version | sed -n 's/^Install directory: //p')"
+git log --oneline -1 --grep "credentialed provider websockets"   # shows the PR commit
+grep -c 'def credentialed_provider_websocket\|"xai-oauth": (frozenset' hermes_cli/plugin_provider_requests.py   # expected: 2
+```
+
+**Once the PR is merged and released,** go back to the normal update path:
+
+```bash
+cd "$(hermes --version | sed -n 's/^Install directory: //p')"
+git switch main
+hermes config set updates.parked_branch_strategy switch
+hermes update
+```
+
+> Version 1.1.0 still reads the sign-in itself and runs without this step. The next release
+> moves onto these routes and will need them. That move is also what the Hermes Marketplace
+> listing is waiting for.
+
 ## Install
 
 ```bash
