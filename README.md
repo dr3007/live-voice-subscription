@@ -11,6 +11,21 @@ You don't need a paid API key, and there is no per-minute API billing.
 - **Controls:** a Settings page, a `/livevoice` chat command and a `hermes livevoice` CLI.
 - **Your agent stays in charge:** the voice model only talks. Tasks, tools and approvals still go through Hermes.
 
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center" valign="top">
+      <img src="docs/screenshots/desktop-settings.jpg" alt="Hermes Desktop: Settings, Plugins, Live Voice. It shows the bridge and sign-in status, a provider and voice choice for Hermes apps and for Discord, and connection test buttons." width="560"><br>
+      <sub>Hermes Desktop: Settings → Plugins → Live Voice</sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="docs/screenshots/ios-live-mode.jpg" alt="Hermes iOS app in live mode, showing a short spoken conversation with the agent." width="240"><br>
+      <sub>Live mode in the Hermes iOS app</sub>
+    </td>
+  </tr>
+</table>
+
 ## How it works
 
 ```
