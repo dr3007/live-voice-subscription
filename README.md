@@ -1,6 +1,6 @@
 # Live Voice Subscription
 
-[![tests](https://github.com/dr3007/hermes-live-voice-subscription/actions/workflows/tests.yml/badge.svg)](https://github.com/dr3007/hermes-live-voice-subscription/actions/workflows/tests.yml)
+[![tests](https://github.com/dr3007/live-voice-subscription/actions/workflows/tests.yml/badge.svg)](https://github.com/dr3007/live-voice-subscription/actions/workflows/tests.yml)
 
 Real-time voice for [Hermes Agent](https://hermes-agent.nousresearch.com) using the
 subscription you already pay for: **ChatGPT (GPT-Live)** or **Grok (Grok Voice)**.
@@ -57,7 +57,7 @@ and is used for both providers.
 ## Install
 
 ```bash
-hermes plugins install https://github.com/dr3007/hermes-live-voice-subscription
+hermes plugins install https://github.com/dr3007/live-voice-subscription
 python3 ~/.hermes/plugins/live-voice-subscription/install.py --provider chatgpt   # or grok
 # then restart the Hermes gateway (e.g. /restart from chat)
 ```
