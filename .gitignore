@@ -1,0 +1,10 @@
+settings.json
+__pycache__/
+*.pyc
+*.log
+*-receipt.json
+*-results.txt
+.venv/
+logs/
+discord-live.json
+.DS_Store

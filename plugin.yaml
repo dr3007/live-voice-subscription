@@ -1,0 +1,12 @@
+manifest_version: 2
+name: live-voice-subscription
+version: 1.0.0
+description: Real-time live voice in Hermes using your ChatGPT (GPT-Live) or Grok subscription sign-in. Desktop, mobile and Discord, with a settings page and a /livevoice command.
+author: Hamood Alqahtani
+license: MIT
+kind: backend
+provides_tools: []
+provides_hooks: []
+requires_env: []
+platforms:
+  - macos

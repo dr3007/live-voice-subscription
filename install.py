@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Install, upgrade, check or remove the Live Voice Subscription bridge (macOS).
+
+Stdlib only. Run it from the installed plugin directory:
+
+    python3 ~/.hermes/plugins/live-voice-subscription/install.py            # install / upgrade
+    python3 ~/.hermes/plugins/live-voice-subscription/install.py --check    # read-only health check
+    python3 ~/.hermes/plugins/live-voice-subscription/install.py --uninstall
+
+What it does (each step is skipped when already correct):
+  1. Creates private settings.json (random loopback port + random local token), or
+     migrates them from a previous install (--migrate-from) so apps keep working.
+  2. Creates the helper Python runtime with uv from requirements.lock, unless
+     --runtime-python points at an existing compatible one.
+  3. Writes and (re)loads a per-user LaunchAgent for the loopback bridge.
+  4. Points Hermes's native live-voice settings at the bridge (hermes config set)
+     and enables the plugin. Restart the Hermes gateway afterwards.
+It never reads or copies your ChatGPT/Grok credentials.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import plistlib
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+from catalog import DISPLAY_NAME, PLUGIN_ID, PROVIDERS, VERSION  # noqa: E402
+
+LABEL = "ai.hermes." + PLUGIN_ID
+HOME = Path.home()
+AGENT = HOME / "Library/LaunchAgents" / (LABEL + ".plist")
+RUNTIME = HOME / ".local/share" / PLUGIN_ID
+PYTHON_VERSION = "3.14"
+
+
+def say(message):
+    print(f"[{PLUGIN_ID}] {message}")
+
+
+def run(command, check=True, **kwargs):
+    return subprocess.run(command, check=check, text=True, capture_output=True, **kwargs)
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def hermes_home():
+    return Path(os.environ.get("HERMES_HOME") or HOME / ".hermes")
+
+
+def hermes_bin():
+    found = shutil.which("hermes")
+    if found:
+        return found
+    for candidate in (hermes_home() / "hermes-agent/.hermes/bin/hermes", HOME / ".local/bin/hermes"):
+        if candidate.exists():
+            return str(candidate)
+    sys.exit("hermes CLI not found on PATH")
+
+
+def write_private(path, data):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def settings_step(args):
+    path = ROOT / "settings.json"
+    if path.exists():
+        data = json.loads(path.read_text())
+        say("settings.json present (kept)")
+    elif args.migrate_from:
+        old = Path(args.migrate_from).expanduser() / "settings.json"
+        data = json.loads(old.read_text())
+        say(f"migrated port and token from {old.parent.name}")
+    else:
+        data = {"port": args.port or free_port(), "local_token": secrets.token_urlsafe(32)}
+        say(f"created settings.json (port {data['port']})")
+    if data.get("discord_voice_provider") == "gpt-live":
+        data["discord_voice_provider"] = "chatgpt"
+    if args.runtime_python:
+        data["runtime_python"] = str(Path(args.runtime_python).expanduser())
+    write_private(path, data)
+    return data
+
+
+def runtime_step(args, data):
+    python = Path(data.get("runtime_python") or RUNTIME / "venv/bin/python")
+    if python.exists():
+        say(f"runtime present: {python}")
+        return python
+    uv = shutil.which("uv") or str(HOME / ".local/bin/uv")
+    if not Path(uv).exists():
+        sys.exit("uv is required to create the helper runtime: https://docs.astral.sh/uv/")
+    say(f"creating runtime in {RUNTIME} (Python {PYTHON_VERSION}, pinned requirements.lock)")
+    env = dict(os.environ, UV_PYTHON_INSTALL_DIR=str(RUNTIME / "python"))
+    run([uv, "venv", "--python", PYTHON_VERSION, "--managed-python", str(RUNTIME / "venv")], env=env)
+    run([uv, "pip", "install", "--python", str(python), "--require-hashes" if args.require_hashes else "--no-deps",
+         "-r", str(ROOT / "requirements.lock")], env=env)
+    return python
+
+
+def agent_step(python):
+    logs = ROOT / "logs"
+    logs.mkdir(mode=0o700, exist_ok=True)
+    plist = {
+        "Label": LABEL,
+        "ProgramArguments": [str(python), "-B", str(ROOT / "server.py")],
+        "WorkingDirectory": str(ROOT),
+        "EnvironmentVariables": {"HOME": str(HOME), "HERMES_HOME": str(hermes_home()), "PATH": "/usr/bin:/bin",
+                                 "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1"},
+        "RunAtLoad": True, "KeepAlive": True, "ThrottleInterval": 10,
+        "StandardOutPath": str(logs / "stdout.log"), "StandardErrorPath": str(logs / "stderr.log"),
+    }
+    AGENT.parent.mkdir(parents=True, exist_ok=True)
+    new = plistlib.dumps(plist)
+    domain = f"gui/{os.getuid()}"
+    if AGENT.exists() and AGENT.read_bytes() == new and run(["launchctl", "print", f"{domain}/{LABEL}"], check=False).returncode == 0:
+        say("LaunchAgent unchanged and running")
+        return
+    run(["launchctl", "bootout", f"{domain}/{LABEL}"], check=False)
+    AGENT.write_bytes(new)
+    run(["launchctl", "bootstrap", domain, str(AGENT)])
+    say(f"LaunchAgent {LABEL} loaded")
+
+
+def hermes_step(args, data):
+    hermes = hermes_bin()
+    current = {}
+    try:
+        current = json.loads(run([hermes, "config", "get", "voice.gpt_live", "--json"], check=False).stdout or "{}")
+    except ValueError:
+        pass
+    model = current.get("model") if current.get("model") in {p["model"] for p in PROVIDERS.values()} else None
+    provider = args.provider or next((k for k, p in PROVIDERS.items() if p["model"] == model), "chatgpt")
+    spec = PROVIDERS[provider]
+    values = {
+        "voice.voice_chat_mode": "gpt-live",
+        "voice.gpt_live.base_url": f"http://127.0.0.1:{data['port']}/v1",
+        "voice.gpt_live.api_key": data["local_token"],
+        "voice.gpt_live.model": spec["model"],
+        "voice.gpt_live.voice": current.get("voice") if current.get("voice") in spec["voices"] else spec["default_voice"],
+    }
+    for key, value in values.items():
+        if current.get(key.rsplit(".", 1)[-1]) == value and key.startswith("voice.gpt_live"):
+            continue
+        run([hermes, "config", "set", key, str(value)])
+    say(f"Hermes live voice → {spec['label']} · {values['voice.gpt_live.voice'].title()}")
+    run([hermes, "plugins", "enable", PLUGIN_ID], check=False)
+    say("plugin enabled (restart the Hermes gateway to load it)")
+
+
+def check(quiet=False):
+    path = ROOT / "settings.json"
+    if not path.exists():
+        say("not installed: settings.json missing")
+        return 1
+    data = json.loads(path.read_text())
+    request = urllib.request.Request(f"http://127.0.0.1:{data['port']}/status",
+                                     headers={"Authorization": "Bearer " + data["local_token"]})
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        status = json.loads(opener.open(request, timeout=5).read())
+        say(f"bridge OK on port {data['port']}: {status.get('plugin')} {status.get('version')}, "
+            f"active calls {status.get('active_calls')}, startup check "
+            f"{'ok' if status.get('startup_check', {}).get('ok') else status.get('startup_check')}")
+        return 0
+    except Exception as exc:
+        if not quiet:
+            say(f"bridge NOT reachable on port {data['port']}: {type(exc).__name__}")
+        return 1
+
+
+def uninstall(args):
+    domain = f"gui/{os.getuid()}"
+    run(["launchctl", "bootout", f"{domain}/{LABEL}"], check=False)
+    if AGENT.exists():
+        AGENT.unlink()
+    say("LaunchAgent removed")
+    hermes = hermes_bin()
+    run([hermes, "plugins", "disable", PLUGIN_ID], check=False)
+    run([hermes, "config", "set", "voice.voice_chat_mode", "chained"], check=False)
+    say("plugin disabled; Hermes voice mode set back to 'chained'. The runtime in "
+        f"{RUNTIME} and settings.json were kept; delete them manually if you want.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=f"{DISPLAY_NAME} {VERSION} installer (macOS)")
+    parser.add_argument("--check", action="store_true", help="read-only bridge health check")
+    parser.add_argument("--uninstall", action="store_true")
+    parser.add_argument("--provider", choices=sorted(PROVIDERS), help="initial provider for the Hermes apps")
+    parser.add_argument("--port", type=int, help="loopback port for a new install (default: random free port)")
+    parser.add_argument("--runtime-python", help="reuse an existing helper interpreter with requirements.lock installed")
+    parser.add_argument("--migrate-from", help="previous plugin directory whose settings.json to reuse")
+    parser.add_argument("--require-hashes", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--skip-hermes-config", action="store_true", help="do not run hermes config/plugins commands")
+    args = parser.parse_args()
+    if sys.platform != "darwin":
+        sys.exit("macOS only (uses a per-user LaunchAgent).")
+    if args.check:
+        sys.exit(check())
+    if args.uninstall:
+        return uninstall(args)
+    data = settings_step(args)
+    python = runtime_step(args, data)
+    agent_step(python)
+    for _ in range(30):
+        time.sleep(.5)
+        if check(quiet=True) == 0:
+            break
+    else:
+        check()
+        sys.exit("bridge did not start; see logs/stderr.log")
+    if not args.skip_hermes_config:
+        hermes_step(args, data)
+    say("done. Restart the Hermes gateway, then try live mode or /livevoice.")
+
+
+if __name__ == "__main__":
+    main()

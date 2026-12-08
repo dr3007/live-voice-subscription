@@ -1,0 +1,99 @@
+"""Single source of truth for providers, models, voices and runtime locations.
+
+Pure data and pure functions: no network, no credentials, no Hermes imports.
+Every other module (broker, workers, settings page, /livevoice command) reads
+from here, so adding a voice or provider is a one-file change.
+"""
+import os
+from pathlib import Path
+
+PLUGIN_ID = "live-voice-subscription"
+DISPLAY_NAME = "Live Voice Subscription"
+VERSION = "1.0.0"
+
+PROVIDERS = {
+    "chatgpt": {
+        "label": "ChatGPT",
+        "engine": "GPT-Live",
+        "subscription": "ChatGPT Plus / Pro sign-in (openai-codex)",
+        "credential": "openai-codex",
+        "model": "gpt-live-1-codex",
+        "voices": ("sol", "arbor", "breeze", "cove", "ember", "juniper", "maple", "spruce", "vale"),
+        "default_voice": "sol",
+    },
+    "grok": {
+        "label": "Grok",
+        "engine": "Grok Voice",
+        "subscription": "SuperGrok / X Premium sign-in (xai-oauth)",
+        "credential": "xai-oauth",
+        "model": "grok-voice-latest",
+        "voices": ("eve", "ara", "rex", "sal", "leo"),
+        "default_voice": "eve",
+    },
+}
+
+# Names used by 0.x releases and by people typing commands.
+ALIASES = {
+    "gpt-live": "chatgpt", "gptlive": "chatgpt", "gpt": "chatgpt", "openai": "chatgpt",
+    "codex": "chatgpt", "chatgpt": "chatgpt", "xai": "grok", "grok": "grok",
+}
+SURFACES = ("desktop", "discord")
+MODELS = frozenset(p["model"] for p in PROVIDERS.values())
+
+
+def provider_key(name):
+    """Canonical provider key for a user/legacy name, or None."""
+    return ALIASES.get(str(name or "").strip().lower())
+
+
+def provider_for_model(model):
+    return next((key for key, p in PROVIDERS.items() if p["model"] == model), None)
+
+
+def voices_for_model(model):
+    key = provider_for_model(model)
+    return PROVIDERS[key]["voices"] if key else ()
+
+
+def resolve_voice(provider, voice=None):
+    """Return a valid voice for *provider*; unknown/empty falls back to its default."""
+    spec = PROVIDERS[provider]
+    voice = str(voice or "").strip().lower()
+    return voice if voice in spec["voices"] else spec["default_voice"]
+
+
+def describe(provider, voice=None):
+    spec = PROVIDERS[provider]
+    return f"{spec['label']} · {resolve_voice(provider, voice).title()}"
+
+
+def catalog():
+    """JSON-safe catalog for UIs."""
+    return {key: {"label": p["label"], "engine": p["engine"], "subscription": p["subscription"],
+                  "voices": list(p["voices"]), "default_voice": p["default_voice"]}
+            for key, p in PROVIDERS.items()}
+
+
+def _home():
+    return Path(os.environ.get("HOME") or Path.home())
+
+
+def hermes_home():
+    return Path(os.environ.get("HERMES_HOME") or _home() / ".hermes")
+
+
+def state_dir():
+    return _home() / ".local/state" / PLUGIN_ID
+
+
+def runtime_python(settings=None):
+    """Helper interpreter: explicit setting, then the default location, then the 0.x location."""
+    explicit = (settings or {}).get("runtime_python")
+    if explicit:
+        return Path(explicit)
+    share = _home() / ".local/share"
+    for name in (PLUGIN_ID, "hermes-native-voice"):
+        candidate = share / name / "venv/bin/python"
+        if candidate.exists():
+            return candidate
+    return share / PLUGIN_ID / "venv/bin/python"

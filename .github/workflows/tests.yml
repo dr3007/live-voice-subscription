@@ -1,0 +1,27 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Create pinned runtime
+        run: |
+          uv venv --python 3.14 .venv
+          uv pip install --python .venv/bin/python --no-deps -r requirements.lock
+      - name: Unit tests (offline, real local WebRTC peers, fake providers)
+        run: PYTHONPATH=. .venv/bin/python -B -m unittest discover -s tests -v
+      - name: Installer and catalog sanity
+        run: |
+          python3 -m py_compile install.py catalog.py
+          python3 install.py --help
