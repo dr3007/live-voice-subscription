@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install, upgrade, check or remove the Live Voice Subscription bridge (macOS).
+"""Install, upgrade, check or remove the Live Voice Subscription bridge (macOS or Linux).
 
 Stdlib only. Run it from the installed plugin directory:
 
@@ -12,7 +12,8 @@ What it does (each step is skipped when already correct):
      migrates them from a previous install (--migrate-from) so apps keep working.
   2. Creates the helper Python runtime with uv from requirements.lock, unless
      --runtime-python points at an existing compatible one.
-  3. Writes and (re)loads a per-user LaunchAgent for the loopback bridge.
+  3. Writes and (re)loads a per-user service for the loopback bridge: a LaunchAgent on
+     macOS, a systemd user unit on Linux.
   4. Points Hermes's native live-voice settings at the bridge (hermes config set)
      and enables the plugin. Restart the Hermes gateway afterwards.
 It never reads or copies your ChatGPT/Grok credentials.
@@ -37,6 +38,8 @@ from catalog import DISPLAY_NAME, PLUGIN_ID, PROVIDERS, VERSION  # noqa: E402
 LABEL = "ai.hermes." + PLUGIN_ID
 HOME = Path.home()
 AGENT = HOME / "Library/LaunchAgents" / (LABEL + ".plist")
+UNIT_NAME = LABEL + ".service"
+UNIT = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "systemd/user" / UNIT_NAME
 RUNTIME = HOME / ".local/share" / PLUGIN_ID
 PYTHON_VERSION = "3.14"
 
@@ -102,6 +105,9 @@ def runtime_step(args, data):
         say(f"runtime present: {python}")
         return python
     uv = shutil.which("uv") or str(HOME / ".local/bin/uv")
+    if not Path(uv).exists():  # Hermes's own pinned uv (fresh installs keep it under ~/.hermes/tools)
+        bundled = sorted(hermes_home().glob("tools/uv-*/uv"))
+        uv = str(bundled[-1]) if bundled else uv
     if not Path(uv).exists():
         sys.exit("uv is required to create the helper runtime: https://docs.astral.sh/uv/")
     say(f"creating runtime in {RUNTIME} (Python {PYTHON_VERSION}, pinned requirements.lock)")
@@ -134,6 +140,64 @@ def agent_step(python):
     AGENT.write_bytes(new)
     run(["launchctl", "bootstrap", domain, str(AGENT)])
     say(f"LaunchAgent {LABEL} loaded")
+
+
+def _unit_quote(value):
+    """One systemd unit word: double-quoted, with backslash, quote and specifier (%) escaped."""
+    return '"' + str(value).replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%") + '"'
+
+
+def unit_text(python):
+    """The systemd user unit: the same program, environment, restart and logs as the macOS LaunchAgent."""
+    logs = ROOT / "logs"
+    env = {"HOME": str(HOME), "HERMES_HOME": str(hermes_home()), "PATH": "/usr/bin:/bin",
+           "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1"}
+    return "\n".join([
+        "[Unit]",
+        f"Description={DISPLAY_NAME} bridge for Hermes Agent (loopback only)",
+        "",
+        "[Service]",
+        "Type=simple",
+        f"WorkingDirectory={str(ROOT).replace('%', '%%')}",  # a bare path: this key takes no quotes
+        *(f"Environment={_unit_quote(f'{k}={v}')}" for k, v in env.items()),
+        f"ExecStart={_unit_quote(python)} -B {_unit_quote(ROOT / 'server.py')}",
+        "Restart=always",
+        "RestartSec=10",
+        "UMask=0077",
+        f"StandardOutput=append:{str(logs / 'stdout.log').replace('%', '%%')}",
+        f"StandardError=append:{str(logs / 'stderr.log').replace('%', '%%')}",
+        "",
+        "[Install]",
+        "WantedBy=default.target",
+        "",
+    ])
+
+
+def systemd_step(python):
+    if run(["systemctl", "--user", "show-environment"], check=False).returncode != 0:
+        sys.exit("Linux install needs a systemd user session (systemctl --user). Log in normally, or ask an "
+                 "admin to run: loginctl enable-linger " + os.environ.get("USER", "<user>"))
+    logs = ROOT / "logs"
+    logs.mkdir(mode=0o700, exist_ok=True)
+    new = unit_text(python)
+    active = run(["systemctl", "--user", "is-active", UNIT_NAME], check=False).stdout.strip() == "active"
+    if UNIT.exists() and UNIT.read_text() == new and active:
+        say("systemd user service unchanged and running")
+    else:
+        UNIT.parent.mkdir(parents=True, exist_ok=True)
+        UNIT.write_text(new)
+        run(["systemctl", "--user", "daemon-reload"])
+        run(["systemctl", "--user", "enable", UNIT_NAME])
+        run(["systemctl", "--user", "restart", UNIT_NAME])
+        say(f"systemd user service {UNIT_NAME} started")
+    linger = run(["loginctl", "show-user", os.environ.get("USER", ""), "-p", "Linger", "--value"], check=False)
+    if linger.returncode == 0 and linger.stdout.strip() == "no":
+        say("note: user services stop when you log out. To keep the bridge running: "
+            f"sudo loginctl enable-linger {os.environ.get('USER', '$USER')}")
+
+
+def service_step(python):
+    return agent_step(python) if sys.platform == "darwin" else systemd_step(python)
 
 
 def hermes_step(args, data):
@@ -184,11 +248,18 @@ def check(quiet=False):
 
 
 def uninstall(args):
-    domain = f"gui/{os.getuid()}"
-    run(["launchctl", "bootout", f"{domain}/{LABEL}"], check=False)
-    if AGENT.exists():
-        AGENT.unlink()
-    say("LaunchAgent removed")
+    if sys.platform == "darwin":
+        domain = f"gui/{os.getuid()}"
+        run(["launchctl", "bootout", f"{domain}/{LABEL}"], check=False)
+        if AGENT.exists():
+            AGENT.unlink()
+        say("LaunchAgent removed")
+    else:
+        run(["systemctl", "--user", "disable", "--now", UNIT_NAME], check=False)
+        if UNIT.exists():
+            UNIT.unlink()
+        run(["systemctl", "--user", "daemon-reload"], check=False)
+        say("systemd user service removed")
     hermes = hermes_bin()
     run([hermes, "plugins", "disable", PLUGIN_ID], check=False)
     run([hermes, "config", "set", "voice.voice_chat_mode", "chained"], check=False)
@@ -197,7 +268,7 @@ def uninstall(args):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=f"{DISPLAY_NAME} {VERSION} installer (macOS)")
+    parser = argparse.ArgumentParser(description=f"{DISPLAY_NAME} {VERSION} installer (macOS, Linux)")
     parser.add_argument("--check", action="store_true", help="read-only bridge health check")
     parser.add_argument("--uninstall", action="store_true")
     parser.add_argument("--provider", choices=sorted(PROVIDERS), help="initial provider for the Hermes apps")
@@ -207,15 +278,15 @@ def main():
     parser.add_argument("--require-hashes", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--skip-hermes-config", action="store_true", help="do not run hermes config/plugins commands")
     args = parser.parse_args()
-    if sys.platform != "darwin":
-        sys.exit("macOS only (uses a per-user LaunchAgent).")
+    if sys.platform != "darwin" and not sys.platform.startswith("linux"):
+        sys.exit("macOS or Linux only (the bridge runs as a per-user LaunchAgent or systemd user service).")
     if args.check:
         sys.exit(check())
     if args.uninstall:
         return uninstall(args)
     data = settings_step(args)
     python = runtime_step(args, data)
-    agent_step(python)
+    service_step(python)
     for _ in range(30):
         time.sleep(.5)
         if check(quiet=True) == 0:

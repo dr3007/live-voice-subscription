@@ -9,7 +9,7 @@ from pathlib import Path
 
 PLUGIN_ID = "live-voice-subscription"
 DISPLAY_NAME = "Live Voice Subscription"
-VERSION = "1.1.1"
+VERSION = "1.2.0"
 
 PROVIDERS = {
     "chatgpt": {

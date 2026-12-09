@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.2.0 — Linux
+
+- **Linux support:** `install.py` now runs on Linux too. The bridge runs as a systemd user service
+  (`~/.config/systemd/user/ai.hermes.live-voice-subscription.service`) with the same program, environment,
+  restart policy and log files as the macOS LaunchAgent. `--check` and `--uninstall` work the same way.
+  - It needs a systemd user session. Without one, the installer stops with a clear message.
+  - User services stop at logout unless lingering is on; the installer prints the one-line fix when it is off.
+- **macOS is unchanged:** the LaunchAgent the installer writes is byte-for-byte the same as in 1.1.1 (covered by a test).
+- **uv:** when `uv` is not on PATH, the installer uses the copy Hermes itself installs under `~/.hermes/tools`.
+- **`/livevoice` before setup** now says how to finish setup instead of showing `FileNotFoundError`.
+- 106 tests.
+
 ## 1.1.1 — works on a Hermes without Discord support
 
 Found by installing from scratch on a clean machine, as a new user would.

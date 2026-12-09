@@ -29,7 +29,7 @@ You don't need a paid API key, and there is no per-minute API billing.
 ## How it works
 
 ```
-Hermes app ──WebRTC──▶ loopback bridge (this plugin, LaunchAgent) ──▶ ChatGPT GPT-Live / xAI Grok Voice
+Hermes app ──WebRTC──▶ loopback bridge (this plugin, user service) ──▶ ChatGPT GPT-Live / xAI Grok Voice
      ▲                         │  uses Hermes's own sign-in (openai-codex / xai-oauth), read-only
      └──── tasks & approvals ◀─┘  delegations return to Hermes; nothing runs inside the voice model
 ```
@@ -59,7 +59,8 @@ and is used for both providers.
 
 ## Requirements
 
-- macOS, with Hermes Agent installed and its gateway running.
+- macOS or Linux, with Hermes Agent installed and its gateway running.
+  - Linux needs a systemd user session (`systemctl --user` works). Most desktop and server distros have one.
 - At least one subscription sign-in in Hermes:
   - ChatGPT: `hermes auth add openai-codex --type oauth` (ChatGPT Plus/Pro).
   - Grok: `hermes auth add xai-oauth --type oauth` (SuperGrok / X Premium).
@@ -67,7 +68,7 @@ and is used for both providers.
 - [`uv`](https://docs.astral.sh/uv/), used once to build the helper's private Python runtime.
 - A phone or other remote device reaches the bridge's media over **Tailscale**. This is by
   design: the bridge never opens a public port. Without Tailscale the call sets up, but
-  then drops with "connection was lost". On the Mac itself, nothing extra is needed.
+  then drops with "connection was lost". On the machine itself, nothing extra is needed.
 
 ## Step 0: Hermes sign-in routes (pull before setting up the plugin)
 
@@ -129,10 +130,13 @@ python3 ~/.hermes/plugins/live-voice-subscription/install.py --provider chatgpt 
 The installer is idempotent. It:
 1. Creates private `settings.json` (a random loopback port and local token; mode 0600).
 2. Builds the helper runtime from the pinned `requirements.lock`, in `~/.local/share/live-voice-subscription`.
-3. Loads the per-user LaunchAgent `ai.hermes.live-voice-subscription`. It starts at login and restarts if it crashes.
+3. Starts the bridge as a per-user service that starts at login and restarts if it crashes:
+   - macOS: the LaunchAgent `ai.hermes.live-voice-subscription`.
+   - Linux: the systemd user service `ai.hermes.live-voice-subscription.service`. User services stop at
+     logout unless lingering is on; the installer tells you if it is off (`sudo loginctl enable-linger $USER`).
 4. Sets `voice.voice_chat_mode: gpt-live` and points `voice.gpt_live` at the bridge, then enables the plugin.
 
-`install.py --check` is a read-only health check. `install.py --uninstall` removes the LaunchAgent,
+`install.py --check` is a read-only health check. `install.py --uninstall` removes the service,
 disables the plugin and sets voice mode back to `chained`.
 
 Upgrading from `native-subscription-voice` 0.x:

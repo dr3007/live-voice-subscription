@@ -119,7 +119,7 @@ function LiveVoiceSettings({ ctx }) {
 }
 
 export default {
-  id: 'live-voice-subscription', name: 'Live Voice Subscription', version: '1.1.1',
+  id: 'live-voice-subscription', name: 'Live Voice Subscription', version: '1.2.0',
   register (ctx) {
     ctx.registerSettingsPage({ id: 'providers', title: 'Live Voice', icon: 'mic', render: () => h(LiveVoiceSettings, { ctx }) })
   }

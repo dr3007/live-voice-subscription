@@ -1,7 +1,8 @@
 """Live Voice Subscription: real-time voice in Hermes using ChatGPT or Grok subscriptions.
 
 Registers the Discord live-voice extension and the /livevoice control command.
-The audio bridge itself runs as a separate LaunchAgent (see README).
+The audio bridge itself runs as a separate per-user service (LaunchAgent on macOS,
+systemd user unit on Linux; see README).
 """
 import logging
 

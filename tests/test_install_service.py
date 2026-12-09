@@ -1,0 +1,146 @@
+"""install.py service step: the macOS LaunchAgent is unchanged, Linux gets an equivalent systemd user unit."""
+import importlib.util
+import plistlib
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def load_install():
+    spec = importlib.util.spec_from_file_location("lvs_install_under_test", ROOT / "install.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def ok(stdout=""):
+    return subprocess.CompletedProcess([], 0, stdout, "")
+
+
+class MacLaunchAgentUnchanged(unittest.TestCase):
+    def test_plist_is_the_1_1_layout(self):
+        inst = load_install()
+        with tempfile.TemporaryDirectory() as tmp:
+            agent = Path(tmp) / "agent.plist"
+            calls = []
+            with mock.patch.object(inst, "AGENT", agent), \
+                 mock.patch.object(inst, "run", side_effect=lambda cmd, check=True, **k: calls.append(cmd) or ok()), \
+                 mock.patch.object(sys, "platform", "darwin"):
+                inst.service_step(Path("/opt/py/bin/python"))
+            plist = plistlib.loads(agent.read_bytes())
+        self.assertEqual(plist["ProgramArguments"], ["/opt/py/bin/python", "-B", str(ROOT / "server.py")])
+        self.assertEqual(plist["Label"], "ai.hermes.live-voice-subscription")
+        self.assertEqual(set(plist), {"Label", "ProgramArguments", "WorkingDirectory", "EnvironmentVariables",
+                                      "RunAtLoad", "KeepAlive", "ThrottleInterval", "StandardOutPath",
+                                      "StandardErrorPath"})
+        self.assertEqual(plist["EnvironmentVariables"]["PATH"], "/usr/bin:/bin")
+        self.assertTrue(any(c[:2] == ["launchctl", "bootstrap"] for c in calls))
+        self.assertFalse(any(c[0] == "systemctl" for c in calls))
+
+
+class LinuxSystemdUnit(unittest.TestCase):
+    def test_unit_matches_the_launchagent(self):
+        inst = load_install()
+        text = inst.unit_text(Path("/home/u/.local/share/x/venv/bin/python"))
+        self.assertIn(f'ExecStart="/home/u/.local/share/x/venv/bin/python" -B "{ROOT / "server.py"}"', text)
+        for line in ("Restart=always", "RestartSec=10", "UMask=0077", "WantedBy=default.target",
+                     'Environment="PATH=/usr/bin:/bin"', 'Environment="PYTHONNOUSERSITE=1"',
+                     f"StandardError=append:{ROOT / 'logs/stderr.log'}", f"WorkingDirectory={ROOT}"):
+            self.assertIn(line, text.splitlines())
+
+    def test_quoting_and_specifiers(self):
+        inst = load_install()
+        self.assertEqual(inst._unit_quote('/a b/50%/"q"\\x'), '"/a b/50%%/\\"q\\"\\\\x"')
+
+    def test_install_writes_enables_and_restarts(self):
+        inst = load_install()
+        calls = []
+
+        def fake(cmd, check=True, **kwargs):
+            calls.append(cmd)
+            if cmd[:3] == ["systemctl", "--user", "is-active"]:
+                return ok("inactive\n")
+            if cmd[0] == "loginctl":
+                return ok("yes\n")
+            return ok()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            unit = Path(tmp) / "systemd/user" / inst.UNIT_NAME
+            with mock.patch.object(inst, "UNIT", unit), mock.patch.object(inst, "run", side_effect=fake), \
+                 mock.patch.object(sys, "platform", "linux"):
+                inst.service_step(Path("/py"))
+                self.assertEqual(unit.read_text(), inst.unit_text(Path("/py")))
+        self.assertIn(["systemctl", "--user", "daemon-reload"], calls)
+        self.assertIn(["systemctl", "--user", "enable", inst.UNIT_NAME], calls)
+        self.assertIn(["systemctl", "--user", "restart", inst.UNIT_NAME], calls)
+        self.assertFalse(any(c[0] == "launchctl" for c in calls))
+
+    def test_unchanged_running_unit_is_left_alone(self):
+        inst = load_install()
+        calls = []
+
+        def fake(cmd, check=True, **kwargs):
+            calls.append(cmd)
+            return ok("active\n" if cmd[:3] == ["systemctl", "--user", "is-active"] else "yes\n")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            unit = Path(tmp) / inst.UNIT_NAME
+            unit.write_text(inst.unit_text(Path("/py")))
+            with mock.patch.object(inst, "UNIT", unit), mock.patch.object(inst, "run", side_effect=fake):
+                inst.systemd_step(Path("/py"))
+        self.assertNotIn(["systemctl", "--user", "restart", inst.UNIT_NAME], calls)
+
+    def test_no_user_session_fails_with_a_clear_message(self):
+        inst = load_install()
+        with mock.patch.object(inst, "run", return_value=subprocess.CompletedProcess([], 1, "", "")):
+            with self.assertRaises(SystemExit) as raised:
+                inst.systemd_step(Path("/py"))
+        self.assertIn("systemd user session", str(raised.exception.code))
+
+    def test_uninstall_on_linux(self):
+        inst = load_install()
+        calls = []
+        with tempfile.TemporaryDirectory() as tmp:
+            unit = Path(tmp) / inst.UNIT_NAME
+            unit.write_text("x")
+            with mock.patch.object(inst, "UNIT", unit), mock.patch.object(sys, "platform", "linux"), \
+                 mock.patch.object(inst, "hermes_bin", return_value="hermes"), \
+                 mock.patch.object(inst, "run", side_effect=lambda cmd, check=True, **k: calls.append(cmd) or ok()):
+                inst.uninstall(None)
+            self.assertFalse(unit.exists())
+        self.assertIn(["systemctl", "--user", "disable", "--now", inst.UNIT_NAME], calls)
+        self.assertFalse(any(c[0] == "launchctl" for c in calls))
+
+    def test_other_platforms_are_refused(self):
+        inst = load_install()
+        with mock.patch.object(sys, "platform", "win32"), mock.patch.object(sys, "argv", ["install.py"]):
+            with self.assertRaises(SystemExit) as raised:
+                inst.main()
+        self.assertIn("macOS or Linux only", str(raised.exception.code))
+
+
+class StatusBeforeSetup(unittest.TestCase):
+    def test_friendly_hint_without_settings(self):
+        sys.path.insert(0, str(ROOT))
+        try:
+            import control
+        finally:
+            sys.path.remove(str(ROOT))
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(control, "ROOT", Path(tmp)):
+            self.assertIs(control.status()["installed"], False)
+            text = control._format_status({"plugin": "Live Voice Subscription", "version": "x", "installed": False,
+                                           "selection": {"error": "FileNotFoundError"},
+                                           "bridge": {"running": False, "error": "FileNotFoundError"},
+                                           "signins": {}})
+        self.assertIn("Not set up yet", text)
+        self.assertNotIn("FileNotFoundError", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -54,7 +54,8 @@ def status():
         current = {"error": str(exc) if isinstance(exc, ValueError) else type(exc).__name__}
     ok, live = bridge()
     signins = bridge("/signins", timeout=40)[1] if ok else {}
-    return {"plugin": DISPLAY_NAME, "version": VERSION, "selection": current,
+    return {"plugin": DISPLAY_NAME, "version": VERSION, "installed": (ROOT / "settings.json").exists(),
+            "selection": current,
             "bridge": {"running": ok, "status": live if ok else None, "error": None if ok else live},
             "signins": signins if isinstance(signins, dict) else {}}
 
@@ -86,8 +87,15 @@ def test(provider=None, timeout=45):
     return result
 
 
+SETUP_HINT = ("Not set up yet: run python3 {root}/install.py --provider chatgpt (or grok), "
+              "then restart the Hermes gateway.")
+
+
 def _format_status(data):
     lines = [f"{data['plugin']} {data['version']}"]
+    if data.get("installed") is False:
+        lines.append(SETUP_HINT.format(root=ROOT))
+        return "\n".join(lines)
     sel = data["selection"]
     if "error" in sel:
         lines.append(f"Setup problem: {sel['error']}")
@@ -101,7 +109,7 @@ def _format_status(data):
         calls = (br["status"] or {}).get("active_calls", 0)
         lines.append(f"Bridge: running{', call in progress' if calls else ', idle'}")
     else:
-        lines.append(f"Bridge: NOT reachable ({br['error']}). Check the LaunchAgent.")
+        lines.append(f"Bridge: NOT reachable ({br['error']}). Check it with: python3 {ROOT}/install.py --check")
     for key, spec in PROVIDERS.items():
         state = data["signins"].get(key)
         if state:
