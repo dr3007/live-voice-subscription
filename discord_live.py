@@ -424,8 +424,17 @@ def adapter_class(base,discord,compatibility_errors=()):
 
 
 def register_discord(ctx):
-    from plugins.platforms.discord import adapter as native
-    import discord
+    """Extend Hermes's Discord adapter with live voice. Returns False when this Hermes has no Discord support."""
+    try:
+        from plugins.platforms.discord import adapter as native
+        import discord
+    except ImportError as exc:
+        # Discord is optional in Hermes; without its SDK there is no Discord platform to extend.
+        # App live voice and /livevoice do not depend on it, so the rest of the plugin still loads.
+        logging.getLogger(__name__).info(
+            'Live Voice Subscription: Discord voice unavailable (%s is not installed); app live voice still works',
+            getattr(exc, 'name', None) or 'discord')
+        return False
     try:
         from gateway.platforms.event import MessageEvent
         from gateway.run_voice import GatewayVoiceMixin
@@ -443,3 +452,4 @@ def register_discord(ctx):
             return ctx.register_platform(**kwargs)
     # Reuse native metadata, credential requirements, onboarding and allowlist settings.
     native.register(Registration())
+    return True

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.1 — works on a Hermes without Discord support
+
+Found by installing from scratch on a clean machine, as a new user would.
+
+- **Loads without Discord support:** a fresh Hermes install does not include the Discord library. 1.1.0 then failed to load at all (`hermes plugins validate`: "register() raised: No module named 'discord'"), taking app live voice and `/livevoice` down with it. Discord voice is now skipped with an info log line, and everything else loads. A broken Discord adapter (anything other than a missing library) still fails loudly.
+- **README Step 0:** the sign-in routes are now applied from the PR's exact commit (`5a079a4bb8`) instead of the PR's newest commit. The PR branch is kept current with Hermes by merge commits, which `git cherry-pick` refuses. The commands are chained with `&&`, so a failure stops before the updater setting changes, and they work on machines with no git identity set.
+- 97 tests.
+
 ## 1.1.0 — faster call start, per-call timings
 
 - **Faster call start:** the bridge keeps one pre-started worker ready. It has its imports loaded and a Hermes runtime already launched, which takes about 0.7 s off every call start.

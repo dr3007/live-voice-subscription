@@ -84,13 +84,18 @@ Until that PR is merged and released, pull it into your Hermes install first. Th
 its own branch, and Hermes's updater is told to keep that branch and merge new releases into it:
 
 ```bash
-cd "$(hermes --version | sed -n 's/^Install directory: //p')"   # usually ~/.hermes/hermes-agent
-git switch -c live-voice-signin-routes
-git fetch https://github.com/NousResearch/hermes-agent.git pull/166296/head
-git cherry-pick FETCH_HEAD
+cd "$(hermes --version | sed -n 's/^Install directory: //p')" &&   # usually ~/.hermes/hermes-agent
+git switch -c live-voice-signin-routes &&
+git fetch https://github.com/NousResearch/hermes-agent.git pull/166296/head &&
+git -c user.name=hermes -c user.email=hermes@localhost cherry-pick 5a079a4bb8 &&
 hermes config set updates.parked_branch_strategy update_in_place
 # then restart the Hermes gateway (e.g. /restart from chat)
 ```
+
+`5a079a4bb8` is the PR's own change. The PR's newest commit is not used, because the branch
+is kept current with Hermes by merge commits, which `git cherry-pick` refuses. The `-c user.*`
+options only let the cherry-pick commit on machines without a git identity; the change keeps its
+original author. If any line fails, the rest are skipped, so nothing is half-applied.
 
 Check that the routes are present:
 
@@ -109,7 +114,7 @@ hermes config set updates.parked_branch_strategy switch
 hermes update
 ```
 
-> Version 1.1.0 still reads the sign-in itself and runs without this step. The next release
+> Version 1.1.1 still reads the sign-in itself and runs without this step. The next release
 > moves onto these routes and will need them. That move is also what the Hermes Marketplace
 > listing is waiting for.
 
