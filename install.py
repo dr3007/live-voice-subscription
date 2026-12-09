@@ -202,6 +202,40 @@ def service_step(python):
     return agent_step(python) if sys.platform == "darwin" else systemd_step(python)
 
 
+def restart_service():
+    if sys.platform == "darwin":
+        run(["launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{LABEL}"], check=False)
+    else:
+        run(["systemctl", "--user", "restart", UNIT_NAME], check=False)
+
+
+def startup_check():
+    """The bridge's one-time startup self-check, or None when the bridge cannot be asked."""
+    try:
+        data = json.loads((ROOT / "settings.json").read_text())
+        request = urllib.request.Request(f"http://127.0.0.1:{data['port']}/status",
+                                         headers={"Authorization": "Bearer " + data["local_token"]})
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        return json.loads(opener.open(request, timeout=5).read()).get("startup_check")
+    except Exception:
+        return None
+
+
+def recheck_after_config():
+    """A first install starts the bridge before Hermes points live voice at it, so the bridge's one-time
+    startup check reports the native configuration as not matching yet. Restart it once so its status is
+    true; calls were never affected (each call re-checks). An already-configured install is left alone."""
+    first = startup_check() or {}
+    if first.get("error") != "native_voice_contract_incompatible":
+        return
+    restart_service()
+    for _ in range(30):
+        time.sleep(.5)
+        if check(quiet=True) == 0:
+            break
+    say("bridge restarted to re-run its startup check with the new Hermes settings")
+
+
 def hermes_step(args, data):
     hermes = hermes_bin()
     current = {}
@@ -298,6 +332,7 @@ def main():
         sys.exit("bridge did not start; see logs/stderr.log")
     if not args.skip_hermes_config:
         hermes_step(args, data)
+        recheck_after_config()
     say("done. Restart the Hermes gateway, then try live mode or /livevoice.")
 
 

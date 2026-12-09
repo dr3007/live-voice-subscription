@@ -10,7 +10,13 @@
 - **macOS is unchanged:** the LaunchAgent the installer writes is byte-for-byte the same as in 1.1.1 (covered by a test).
 - **uv:** when `uv` is not on PATH, the installer uses the copy Hermes itself installs under `~/.hermes/tools`.
 - **`/livevoice` before setup** now says how to finish setup instead of showing `FileNotFoundError`.
-- 106 tests.
+- **Fresh installs report a true startup check:** the bridge starts before Hermes is pointed at it, so its one-time
+  self-check used to report `native_voice_contract_incompatible` after every first install (calls were unaffected:
+  each call re-checks). The installer now restarts the bridge once in exactly that case. Re-running the installer on a
+  configured machine changes nothing.
+- **Install scan stays "safe":** Hermes scans community plugins at install time and blocks on any high finding. A test
+  keeps privileged command words out of the plugin's code (found when the first Linux build was blocked).
+- 109 tests.
 
 ## 1.1.1 — works on a Hermes without Discord support
 

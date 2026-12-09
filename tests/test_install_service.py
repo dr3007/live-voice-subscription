@@ -125,6 +125,31 @@ class LinuxSystemdUnit(unittest.TestCase):
         self.assertIn("macOS or Linux only", str(raised.exception.code))
 
 
+class RecheckAfterConfig(unittest.TestCase):
+    def _run(self, first_check, platform):
+        inst = load_install()
+        calls = []
+        with mock.patch.object(inst, "startup_check", return_value=first_check), \
+             mock.patch.object(inst, "check", return_value=0), mock.patch.object(inst.time, "sleep"), \
+             mock.patch.object(sys, "platform", platform), \
+             mock.patch.object(inst, "run", side_effect=lambda cmd, check=True, **k: calls.append(cmd) or ok()):
+            inst.recheck_after_config()
+        return inst, calls
+
+    def test_first_install_restarts_once(self):
+        inst, calls = self._run({"checked": True, "ok": False, "error": "native_voice_contract_incompatible"}, "linux")
+        self.assertEqual(calls, [["systemctl", "--user", "restart", inst.UNIT_NAME]])
+        inst, calls = self._run({"checked": True, "ok": False, "error": "native_voice_contract_incompatible"}, "darwin")
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][:3], ["launchctl", "kickstart", "-k"])
+
+    def test_configured_or_signed_out_installs_are_left_alone(self):
+        for first in ({"checked": True, "ok": True}, None,
+                      {"checked": True, "ok": False, "error": "subscription_credential_unavailable"}):
+            for platform in ("darwin", "linux"):
+                self.assertEqual(self._run(first, platform)[1], [])
+
+
 class InstallScanStaysSafe(unittest.TestCase):
     """`hermes plugins install` scans community plugins and blocks on any high finding. Code files must not
     name privileged commands (the scanner's `\\bsudo\\b` rule is high); Markdown is treated as setup notes."""
