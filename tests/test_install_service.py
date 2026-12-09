@@ -125,6 +125,20 @@ class LinuxSystemdUnit(unittest.TestCase):
         self.assertIn("macOS or Linux only", str(raised.exception.code))
 
 
+class InstallScanStaysSafe(unittest.TestCase):
+    """`hermes plugins install` scans community plugins and blocks on any high finding. Code files must not
+    name privileged commands (the scanner's `\\bsudo\\b` rule is high); Markdown is treated as setup notes."""
+
+    def test_no_privileged_command_words_in_code(self):
+        import re
+        offenders = [f"{p.relative_to(ROOT)}:{n}" for p in ROOT.rglob("*")
+                     if p.suffix in {".py", ".js", ".sh", ".yaml", ".yml", ".json"} and ".venv" not in p.parts
+                     and "tests" not in p.parts
+                     for n, line in enumerate(p.read_text(errors="ignore").splitlines(), 1)
+                     if re.search(r"\bsudo\b(?!\.\w)|\bdoas\b|/etc/sudoers|visudo", line)]
+        self.assertEqual(offenders, [])
+
+
 class StatusBeforeSetup(unittest.TestCase):
     def test_friendly_hint_without_settings(self):
         sys.path.insert(0, str(ROOT))

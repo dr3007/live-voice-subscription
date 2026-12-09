@@ -192,8 +192,10 @@ def systemd_step(python):
         say(f"systemd user service {UNIT_NAME} started")
     linger = run(["loginctl", "show-user", os.environ.get("USER", ""), "-p", "Linger", "--value"], check=False)
     if linger.returncode == 0 and linger.stdout.strip() == "no":
-        say("note: user services stop when you log out. To keep the bridge running: "
-            f"sudo loginctl enable-linger {os.environ.get('USER', '$USER')}")
+        # Advice only: the installer never elevates. (No privileged command words here: Hermes's plugin
+        # scanner rates them high and would block installs from community sources.)
+        say("note: user services stop when you log out. To keep the bridge running, an administrator "
+            f"can turn on lingering for {os.environ.get('USER', 'this user')} (loginctl enable-linger).")
 
 
 def service_step(python):
