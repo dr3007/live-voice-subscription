@@ -30,3 +30,21 @@ class IcePolicyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StunSkipTests(unittest.TestCase):
+    def test_loopback_and_tailnet_skip_stun(self):
+        import ice_policy
+        self.assertFalse(ice_policy.stun_reachable("127.0.0.1"))
+        self.assertFalse(ice_policy.stun_reachable("100.71.40.8"))
+        self.assertTrue(ice_policy.stun_reachable("192.168.1.8"))
+    def test_skip_raises_without_network(self):
+        import asyncio, ice_policy
+        from types import SimpleNamespace as NS
+        proto=NS(local_candidate=NS(host="127.0.0.1"))
+        with self.assertRaises(ConnectionError):
+            asyncio.run(ice_policy.server_reflexive_candidate(proto,("192.0.2.1",3478)))
+    def test_install_patches_aioice(self):
+        import aioice.ice, ice_policy
+        ice_policy.install()
+        self.assertIs(aioice.ice.server_reflexive_candidate, ice_policy.server_reflexive_candidate)

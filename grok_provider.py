@@ -11,6 +11,7 @@ from aiortc import AudioStreamTrack
 from av import AudioFrame, AudioResampler
 from adapter import AdapterError
 from catalog import PROVIDERS
+from persona import identity_first
 
 URL = "wss://api.x.ai/v1/realtime?model=grok-voice-latest"
 RATE = 24000
@@ -161,6 +162,9 @@ class GrokProvider:
             raise AdapterError("unsupported_grok_voice")
         instructions = session.get("instructions", "")
         if not isinstance(instructions, str) or len(instructions.encode()) > 16384:
+            raise AdapterError("invalid_instructions")
+        instructions = identity_first(instructions)
+        if len(instructions.encode()) > 16384:
             raise AdapterError("invalid_instructions")
         async def no_redirect(request, handler):
             response = await handler(request)

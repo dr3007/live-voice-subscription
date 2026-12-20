@@ -12,6 +12,7 @@ import aioice.ice
 
 _scope = ContextVar("native_voice_ice_scope", default=None)
 _original = aioice.ice.get_host_addresses
+_original_srflx = aioice.ice.server_reflexive_candidate
 TAILNET = ipaddress.ip_network("100.64.0.0/10")
 STUN_URL = "stun:stun.l.google.com:19302"
 
@@ -52,8 +53,22 @@ def addresses(use_ipv4, use_ipv6):
     return [text for text in ips if (ip := _ip(text)) is not None and ip not in TAILNET]
 
 
+def stun_reachable(host):
+    """Loopback and tailnet sockets can never reach a public STUN server. Asking
+    from them only waits out aioice's 5 s gather timeout on every call."""
+    ip = _ip(host)
+    return ip is not None and not ip.is_loopback and ip not in TAILNET
+
+
+async def server_reflexive_candidate(protocol, stun_server):
+    if not stun_reachable(protocol.local_candidate.host):
+        raise ConnectionError("stun_not_routable_from_host")
+    return await _original_srflx(protocol, stun_server)
+
+
 def install():
     aioice.ice.get_host_addresses = addresses
+    aioice.ice.server_reflexive_candidate = server_reflexive_candidate
 
 
 @contextmanager
