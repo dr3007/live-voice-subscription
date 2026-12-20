@@ -201,6 +201,13 @@ class NativeCall:
                     return
                 kind = frame.get("type")
                 if kind == "session.started":
+                    persona = getattr(self.upstream, "persona_context", None)
+                    if persona:
+                        # Before the app's own appends, so identity and voice rules come first.
+                        frames = context_frames(persona, None, "commentary")
+                        for item in frames:
+                            await asyncio.wait_for(self.upstream.send(item), 3)
+                        self.timeline.note("persona_context_frames", len(frames))
                     self.timeline.mark("session_started")
                     self.emit({"type": "session.started", "session": {"id": self.id}})
                 elif kind in {"input_transcript.added", "output_transcript.added"}:

@@ -22,6 +22,10 @@ class SubscriptionProvider:
         self.control_task = None
         self.attempted = False
         self.status = None
+        # The subscription endpoint ignores session.instructions (verified 2026-12-20:
+        # even "reply only 'banana'" was ignored and it answered "I'm ChatGPT"). The
+        # adapter delivers this text as quiet commentary context once the call starts.
+        self.persona_context = None
 
     async def start(self, sdp, session):
         if self.attempted:
@@ -47,6 +51,7 @@ class SubscriptionProvider:
         instructions = identity_first(instructions)
         if len(instructions.encode()) > 16384:
             raise AdapterError("invalid_instructions")
+        self.persona_context = instructions or None
         voice = session.get("audio", {}).get("output", {}).get("voice", "cove")
         if voice not in PROVIDERS["chatgpt"]["voices"]:
             raise AdapterError("unsupported_subscription_voice")
