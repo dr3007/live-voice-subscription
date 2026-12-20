@@ -52,14 +52,21 @@ def pcm_rows(data):
 def take_native_audio(receiver, operator):
     """Native buffers are keyed by RTP SSRC, not Discord user ID.
 
-    Resolve ownership under the receiver lock. Unmapped packets are discarded,
-    never attributed to the operator merely because they are the only member.
+    Resolve ownership under the receiver lock, the same way native drain_pending()
+    does: the SPEAKING mapping, else the speaker the native receiver recorded for
+    every packet in that buffer on arrival (`_capture_speaker`, Hermes v1.0.8+;
+    Discord often never resends SPEAKING after a rejoin). A buffer whose packets
+    named different speakers (record 0) or nobody is discarded, never attributed
+    to the operator merely because they are the only member.
     """
     with receiver._lock:
-        chunks=[(receiver._ssrc_to_user.get(ssrc), bytes(data))
+        captured=getattr(receiver,'_capture_speaker',None)
+        captured=captured if isinstance(captured,dict) else {}
+        chunks=[(receiver._ssrc_to_user.get(ssrc) or captured.get(ssrc) or None, bytes(data))
                 for ssrc,data in receiver._buffers.items()]
         receiver._buffers.clear()
         receiver._last_packet_time.clear()
+        captured.clear()
     if any(user and str(user)!=operator and data for user,data in chunks):
         raise RuntimeError('unexpected_voice_speaker')
     return [data for user,data in chunks if user and str(user)==operator and data]

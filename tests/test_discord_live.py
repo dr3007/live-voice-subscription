@@ -143,6 +143,21 @@ class NativeReceiverTests(unittest.TestCase):
     def test_multiple_streams_for_same_native_user(self):
         r=self.receiver({100:bytearray(b'1234'),200:bytearray(b'5678')},{100:7,200:7})
         self.assertEqual(take_native_audio(r,'7'),[b'1234',b'5678'])
+    # Hermes v1.0.8: no SPEAKING after a rejoin; native records the arrival-time speaker.
+    def test_native_capture_speaker_is_used_without_speaking_event(self):
+        r=self.receiver({39421:bytearray(b'abcd')},{});r._capture_speaker={39421:7}
+        self.assertEqual(take_native_audio(r,'7'),[b'abcd'])
+        self.assertEqual(r._capture_speaker,{})
+    def test_mixed_capture_record_is_discarded(self):
+        r=self.receiver({39421:bytearray(b'abcd')},{});r._capture_speaker={39421:0}
+        self.assertEqual(take_native_audio(r,'7'),[])
+    def test_captured_other_speaker_blocks_batch(self):
+        r=self.receiver({39421:bytearray(b'abcd')},{});r._capture_speaker={39421:12345}
+        with self.assertRaisesRegex(RuntimeError,'unexpected_voice_speaker'):
+            take_native_audio(r,'7')
+    def test_speaking_mapping_wins_over_capture_record(self):
+        r=self.receiver({39421:bytearray(b'abcd')},{39421:7});r._capture_speaker={39421:12345}
+        self.assertEqual(take_native_audio(r,'7'),[b'abcd'])
 
 class StartupTests(unittest.IsolatedAsyncioTestCase):
     async def test_blocked_discord_notice_does_not_delay_microphone(self):
