@@ -35,7 +35,7 @@ class MacLaunchAgentUnchanged(unittest.TestCase):
             calls = []
             with mock.patch.object(inst, "AGENT", agent), \
                  mock.patch.object(inst, "run", side_effect=lambda cmd, check=True, **k: calls.append(cmd) or ok()), \
-                 mock.patch.object(sys, "platform", "darwin"):
+                 mock.patch.object(inst.time, "sleep"), mock.patch.object(sys, "platform", "darwin"):
                 inst.service_step(Path("/opt/py/bin/python"))
             plist = plistlib.loads(agent.read_bytes())
         self.assertEqual(plist["ProgramArguments"], ["/opt/py/bin/python", "-B", str(ROOT / "server.py")])
@@ -46,6 +46,26 @@ class MacLaunchAgentUnchanged(unittest.TestCase):
         self.assertEqual(plist["EnvironmentVariables"]["PATH"], "/usr/bin:/bin")
         self.assertTrue(any(c[:2] == ["launchctl", "bootstrap"] for c in calls))
         self.assertFalse(any(c[0] == "systemctl" for c in calls))
+
+
+class MacBootstrapRace(unittest.TestCase):
+    def test_waits_for_bootout_and_retries_bootstrap(self):
+        inst = load_install()
+        state = {"print": 0, "bootstrap": 0}
+        def fake(cmd, check=True, **k):
+            if cmd[:2] == ["launchctl", "print"]:
+                state["print"] += 1
+                return subprocess.CompletedProcess(cmd, 0 if state["print"] <= 3 else 113, "", "")
+            if cmd[:2] == ["launchctl", "bootstrap"]:
+                state["bootstrap"] += 1
+                return subprocess.CompletedProcess(cmd, 5 if state["bootstrap"] == 1 else 0, "", "Input/output error")
+            return ok()
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(inst, "AGENT", Path(tmp) / "a.plist"), \
+             mock.patch.object(inst, "run", side_effect=fake), mock.patch.object(inst.time, "sleep"), \
+             mock.patch.object(sys, "platform", "darwin"):
+            inst.service_step(Path("/opt/py/bin/python"))
+        self.assertEqual(state["bootstrap"], 2)
+        self.assertGreaterEqual(state["print"], 4)
 
 
 class LinuxSystemdUnit(unittest.TestCase):
@@ -244,6 +264,23 @@ class SettingsSurviveReinstall(unittest.TestCase):
         token = "t" * 43
         self.assertEqual(self.recover({"auth": "api_key", "base_url": "http://127.0.0.1:50202/v1", "api_key": token}),
                          {"port": 50202, "local_token": token})
+
+    def test_recovery_asks_for_the_unmasked_value(self):
+        inst = load_install()
+        token = "t" * 43
+        seen = []
+        def fake(cmd, check=True, **k):
+            seen.append(cmd)
+            if "--raw" in cmd:
+                return ok(json.dumps({"auth": "api_key", "base_url": "http://127.0.0.1:50202/v1", "api_key": token}))
+            return ok(json.dumps({"auth": "api_key", "base_url": "http://127.0.0.1:50202/v1", "api_key": "***masked"}))
+        with mock.patch.object(inst, "hermes_bin", return_value="hermes"), mock.patch.object(inst, "run", side_effect=fake):
+            self.assertEqual(inst.recover_from_hermes(), {"port": 50202, "local_token": token})
+        self.assertIn("--raw", seen[0])
+
+    def test_recovery_never_accepts_a_masked_token(self):
+        self.assertIsNone(self.recover({"auth": "api_key", "base_url": "http://127.0.0.1:50202/v1",
+                                        "api_key": "sk-" + "*" * 40}))
 
     def test_recovery_refuses_anything_but_a_loopback_bridge(self):
         token = "t" * 43

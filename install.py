@@ -84,13 +84,22 @@ def recover_from_hermes():
     1.3.0 and older kept settings.json inside the plugin folder, and `hermes plugins install --force` deletes
     that folder before this installer runs. Hermes still holds the port and token, so reuse them: the bridge
     keeps its address and Hermes needs no new token. Only the Discord voice choice is lost."""
+    live = {}
     try:
-        live = json.loads(run([hermes_bin(), "config", "get", "voice.gpt_live", "--json"], check=False).stdout or "{}")
+        hermes = hermes_bin()
+        # `config get` masks token-shaped values; --raw (Hermes v1.0.8+) prints the real one. A masked or
+        # missing value fails the checks below, so an older Hermes simply gets fresh settings.
+        for extra in (["--raw"], []):
+            result = run([hermes, "config", "get", "voice.gpt_live", "--json", *extra], check=False)
+            if result.returncode == 0 and result.stdout.strip():
+                live = json.loads(result.stdout)
+                break
     except (ValueError, OSError, SystemExit):
         return None
     match = re.fullmatch(r"http://127\.0\.0\.1:(\d{2,5})/v1/?", str(live.get("base_url") or ""))
     token = live.get("api_key")
-    if live.get("auth") != "api_key" or not match or not isinstance(token, str) or len(token) < 32:
+    if (live.get("auth") != "api_key" or not match or not isinstance(token, str) or len(token) < 32
+            or not re.fullmatch(r"[A-Za-z0-9_-]+", token)):
         return None
     port = int(match.group(1))
     return {"port": port, "local_token": token} if 1024 <= port <= 65535 else None
@@ -161,7 +170,19 @@ def agent_step(python):
         return
     run(["launchctl", "bootout", f"{domain}/{LABEL}"], check=False)
     AGENT.write_bytes(new)
-    run(["launchctl", "bootstrap", domain, str(AGENT)])
+    # bootout returns before the old job is gone; bootstrapping too early fails with "5: Input/output error".
+    for _ in range(40):
+        if run(["launchctl", "print", f"{domain}/{LABEL}"], check=False).returncode != 0:
+            break
+        time.sleep(.25)
+    for attempt in range(5):
+        result = run(["launchctl", "bootstrap", domain, str(AGENT)], check=False)
+        if result.returncode == 0:
+            break
+        time.sleep(1 + attempt)
+    else:
+        sys.exit(f"launchctl bootstrap failed ({result.returncode}): {result.stderr.strip()}. Settings are saved; "
+                 f"load it later with: launchctl bootstrap {domain} {AGENT}")
     say(f"LaunchAgent {LABEL} loaded")
 
 

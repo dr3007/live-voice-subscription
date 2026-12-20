@@ -10,6 +10,10 @@
   the old copy before the installer runs), `install.py` reuses the port and local token from Hermes's own
   `voice.gpt_live` settings when they point at a loopback bridge, instead of minting new ones.
 - `install.py --check` and uninstall messages show the real settings path.
+- **macOS reload race fixed:** the installer waits for the old LaunchAgent to unload before loading the new one
+  and retries, instead of failing with `launchctl bootstrap ... 5: Input/output error` (which left the bridge
+  stopped).
+- Tests run with an isolated HOME, so the suite never touches a real install.
 
 ## 1.3.0 — Hermes v1.0.8, direct mobile media, Discord fixes and agent identity
 
