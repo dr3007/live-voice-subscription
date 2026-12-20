@@ -36,8 +36,8 @@ class StunSkipTests(unittest.TestCase):
     def test_loopback_and_tailnet_skip_stun(self):
         import ice_policy
         self.assertFalse(ice_policy.stun_reachable("127.0.0.1"))
-        self.assertFalse(ice_policy.stun_reachable("100.71.40.8"))
-        self.assertTrue(ice_policy.stun_reachable("192.168.1.8"))
+        self.assertFalse(ice_policy.stun_reachable("100.72.0.9"))
+        self.assertTrue(ice_policy.stun_reachable("192.168.1.4"))
     def test_skip_raises_without_network(self):
         import asyncio, ice_policy
         from types import SimpleNamespace as NS
