@@ -108,6 +108,7 @@ def _format_status(data):
     if br["running"]:
         calls = (br["status"] or {}).get("active_calls", 0)
         lines.append(f"Bridge: running{', call in progress' if calls else ', idle'}")
+        lines.append("Billing: your subscription sign-ins only. Hermes shows GPT-Live as \"API key\": that is this bridge's local password, not an OpenAI key.")
     else:
         lines.append(f"Bridge: NOT reachable ({br['error']}). Check it with: python3 {ROOT}/install.py --check")
     for key, spec in PROVIDERS.items():

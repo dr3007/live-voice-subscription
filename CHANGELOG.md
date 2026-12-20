@@ -7,6 +7,7 @@
 - **Direct phone ICE:** default client mode advertises LAN and globally routable IPv6 hosts and uses Google STUN for server-reflexive IPv4. `tailnet` remains configurable. No TURN, firewall changes or port forwarding.
 - **ChatGPT model:** upstream subscription calls now request `gpt-live-1.1-codex`, matching Hermes v1.0.8's native subscription model (was `gpt-live-1-codex`).
 - **Auth selection:** installer explicitly sets `voice.gpt_live.auth: api_key` so the local loopback bridge is selected instead of a native provider credential.
+- **Billing wording:** README, Settings page and `/livevoice` explain that Hermes's "API key" setting is the bridge's local password and billing stays on the subscription. The stale "Step 0" (closed PR #166296) is removed; Hermes v1.0.8+ needs no patch.
 - **Security:** bridge HTTP remains loopback-only; the remote media path is WebRTC DTLS-SRTP, with keys negotiated by the authenticated loopback HTTPS-style signaling call.
 
 ## 1.2.0 — Linux

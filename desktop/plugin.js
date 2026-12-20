@@ -114,12 +114,12 @@ function LiveVoiceSettings({ ctx }) {
       }, testing === key ? `Testing ${p.label}…` : `Test ${p.label}`))),
 
     h('p', { role: 'status', 'aria-live': 'polite', style: { marginTop: 16, minHeight: 20 } }, message),
-    h('p', { style: { opacity: 0.7, fontSize: 13 } }, 'Uses your existing Hermes sign-ins only — never a paid API key. Changes apply from the next call. Chat command: /livevoice'),
+    h('p', { style: { opacity: 0.7, fontSize: 13 } }, 'Billed to your ChatGPT or Grok subscription only — never a paid API key. Hermes\'s own voice settings show GPT-Live as "API key": that is this bridge\'s local password, not an OpenAI key, so leave it on API key. Changes apply from the next call. Chat command: /livevoice'),
     h('button', { disabled: busy, style: pill(false), onClick: () => setRevision(n => n + 1) }, 'Refresh'))
 }
 
 export default {
-  id: 'live-voice-subscription', name: 'Live Voice Subscription', version: '1.2.0',
+  id: 'live-voice-subscription', name: 'Live Voice Subscription', version: '1.3.0',
   register (ctx) {
     ctx.registerSettingsPage({ id: 'providers', title: 'Live Voice', icon: 'mic', render: () => h(LiveVoiceSettings, { ctx }) })
   }

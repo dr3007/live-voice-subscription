@@ -59,7 +59,7 @@ and is used for both providers.
 
 ## Requirements
 
-- macOS or Linux, with Hermes Agent installed and its gateway running.
+- macOS or Linux, with Hermes Agent **v1.0.8 or newer** installed and its gateway running. No Hermes patch is needed.
   - Linux needs a systemd user session (`systemctl --user` works). Most desktop and server distros have one.
 - At least one subscription sign-in in Hermes:
   - ChatGPT: `hermes auth add openai-codex --type oauth` (ChatGPT Plus/Pro).
@@ -73,54 +73,32 @@ and is used for both providers.
   The bridge's HTTP signaling listener remains bound to `127.0.0.1`; no firewall rule,
   port-forward or TURN server is used.
 
-## Step 0: Hermes sign-in routes (pull before setting up the plugin)
+## Billing: why Hermes shows "API key"
 
-Live voice needs two Hermes sign-in routes that are not in a Hermes release yet. They are
-in an open pull request:
-**[NousResearch/hermes-agent#166296](https://github.com/NousResearch/hermes-agent/pull/166296)**.
+**Every call is billed to your subscription:** ChatGPT Plus/Pro for ChatGPT, SuperGrok / X Premium for Grok.
+The plugin never uses, stores or falls back to a paid OpenAI or xAI API key.
 
-- `credentialed_provider_websocket`: Hermes opens the live call's websocket with your
-  ChatGPT or Grok sign-in. The plugin never holds the token, as Hermes plugin catalog rule 11
-  requires.
-- `xai-oauth` for plugins: the Grok sign-in route. It never falls back to a paid `XAI_API_KEY`.
+Hermes's live-voice setting only has two kinds of login: **Subscription** (Hermes calls OpenAI itself)
+and **API key** (Hermes calls whatever address is in `voice.gpt_live.base_url`). Hermes can only
+reach a local bridge through the second one, so the installer sets:
 
-Until that PR is merged and released, pull it into your Hermes install first. The patch goes on
-its own branch, and Hermes's updater is told to keep that branch and merge new releases into it:
+| Setting | Value | What it really is |
+|---|---|---|
+| `voice.gpt_live.auth` | `api_key` | "Send the call to `base_url`", here the bridge |
+| `voice.gpt_live.base_url` | `http://127.0.0.1:<port>/v1` | The bridge on your own machine |
+| `voice.gpt_live.api_key` | random local token | The bridge's local password. It is **not** an OpenAI key and works nowhere else |
 
-```bash
-cd "$(hermes --version | sed -n 's/^Install directory: //p')" &&   # usually ~/.hermes/hermes-agent
-git switch -c live-voice-signin-routes &&
-git fetch https://github.com/NousResearch/hermes-agent.git pull/166296/head &&
-git -c user.name=hermes -c user.email=hermes@localhost cherry-pick 5a079a4bb8 &&
-hermes config set updates.parked_branch_strategy update_in_place
-# then restart the Hermes gateway (e.g. /restart from chat)
-```
+Because of this, Hermes Desktop's voice settings show GPT-Live as **"OpenAI API key only"** and may say
+calls are **"billed per minute"**. That text is Hermes's generic wording for a real OpenAI key. It does not
+apply here. The bridge then:
+- calls ChatGPT only at `chatgpt.com` with your ChatGPT sign-in, and rejects anything shaped like an API key (`sk-…`);
+- calls Grok only with your xAI sign-in (`xai-oauth`), and rejects anything shaped like an xAI API key (`xai-…`).
 
-`5a079a4bb8` is the PR's own change. The PR's newest commit is not used, because the branch
-is kept current with Hermes by merge commits, which `git cherry-pick` refuses. The `-c user.*`
-options only let the cherry-pick commit on machines without a git identity; the change keeps its
-original author. If any line fails, the rest are skipped, so nothing is half-applied.
-
-Check that the routes are present:
-
-```bash
-cd "$(hermes --version | sed -n 's/^Install directory: //p')"
-git log --oneline -1 --grep "credentialed provider websockets"   # shows the PR commit
-grep -c 'def credentialed_provider_websocket\|"xai-oauth": (frozenset' hermes_cli/plugin_provider_requests.py   # expected: 2
-```
-
-**Once the PR is merged and released,** go back to the normal update path:
-
-```bash
-cd "$(hermes --version | sed -n 's/^Install directory: //p')"
-git switch main
-hermes config set updates.parked_branch_strategy switch
-hermes update
-```
-
-> Version 1.1.1 still reads the sign-in itself and runs without this step. The next release
-> moves onto these routes and will need them. That move is also what the Hermes Marketplace
-> listing is waiting for.
+Leave GPT-Live on "API key" while the plugin is active. **Do not switch it to "Subscription":** Hermes
+would then call OpenAI directly and skip the bridge, and Grok and the plugin's fixes stop applying.
+Hermes's separate **Grok Voice** setting (its own Grok engine) is not used by the plugin; Grok calls
+from the plugin go through the GPT-Live setting. A proper "local bridge" option in Hermes is requested
+upstream.
 
 ## Install
 
@@ -137,7 +115,7 @@ The installer is idempotent. It:
    - macOS: the LaunchAgent `ai.hermes.live-voice-subscription`.
    - Linux: the systemd user service `ai.hermes.live-voice-subscription.service`. User services stop at
      logout unless lingering is on; the installer tells you if it is off (`sudo loginctl enable-linger $USER`).
-4. Sets `voice.voice_chat_mode: gpt-live` and points `voice.gpt_live` at the bridge, then enables the plugin.
+4. Sets `voice.voice_chat_mode: gpt-live` and points `voice.gpt_live` at the bridge (`auth: api_key` with a local token; see [Billing](#billing-why-hermes-shows-api-key)), then enables the plugin.
 
 `install.py --check` is a read-only health check. `install.py --uninstall` removes the service,
 disables the plugin and sets voice mode back to `chained`.
