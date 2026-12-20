@@ -43,7 +43,12 @@ def discord_choice(settings=None):
 
 def discord_instructions():
     # Resolve at call time under the native profile scope, just like desktop.
-    from tools.voice_live import live_instructions
+    # Hermes v1.0.8 moved this to speech.voice.live (with the active agent identity);
+    # tools.voice_live is the pre-1.0.4 location.
+    try:
+        from speech.voice.live import live_instructions
+    except ImportError:
+        from tools.voice_live import live_instructions
     return live_instructions()+'\nThis is a Discord voice channel. Hermes owns all tasks and approvals. If a task needs approval, ask the user to use the native Discord approval prompt. Never claim work succeeded without a Hermes result.'
 
 def pcm_rows(data):

@@ -7,9 +7,13 @@ from unittest.mock import patch
 from discord_live import Conversation, Transcript, OwnedDelegation, DELEGATION, adapter_class, pcm_rows, take_native_audio, discord_instructions
 
 class PersonaTests(unittest.TestCase):
+    def test_legacy_tools_voice_live_still_works(self):
+        native=NS(live_instructions=lambda: 'Legacy rules.')
+        with patch.dict('sys.modules', {'speech.voice.live': None, 'tools.voice_live': native}):
+            self.assertIn('Legacy rules.',discord_instructions())
     def test_profile_instructions_resolved_for_each_call(self):
         native=NS(live_instructions=lambda: 'Native delegation rules. Active profile: first agent.')
-        with patch.dict('sys.modules', {'tools.voice_live': native}):
+        with patch.dict('sys.modules', {'speech.voice.live': native}):
             first=discord_instructions()
             native.live_instructions=lambda: 'Native delegation rules. Active profile: second agent.'
             second=discord_instructions()

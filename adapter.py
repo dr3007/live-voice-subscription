@@ -11,6 +11,7 @@ import uuid
 from aiortc import RTCConfiguration, RTCPeerConnection, RTCIceServer, RTCSessionDescription
 from ice_policy import STUN_URL, gather_scope
 from telemetry import NullTimeline
+from persona import agent_name
 
 
 class AdapterError(RuntimeError):
@@ -138,6 +139,8 @@ class NativeCall:
             media = [line for line in sdp.splitlines() if line.startswith("m=")]
             if len(media) != 2 or not media[0].startswith("m=audio ") or not media[1].startswith("m=application "):
                 raise AdapterError("native audio and control offer required")
+            # Receipt shows which agent name the call carried (never the instructions).
+            self.timeline.note("agent_name", agent_name((session or {}).get("instructions")) or "none")
             async with asyncio.timeout(25):
                 await self.client.setRemoteDescription(RTCSessionDescription(sdp, "offer"))
                 if self.native_audio:
