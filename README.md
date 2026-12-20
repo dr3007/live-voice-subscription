@@ -181,3 +181,16 @@ Hamood Alqahtani ([@dr3007](https://github.com/dr3007) on GitHub, [@hq_6611](htt
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Upstream compatibility
+
+[Daily checks](https://github.com/dr3007/live-voice-subscription/actions/workflows/hermes-compatibility.yml)
+compare this branch with both the latest stable Hermes release and upstream `main` at 03:23 UTC.
+The job uses standard GitHub-hosted Ubuntu runners only on this public repository. It checks the
+subscription resolver signatures, Discord registration and adapter contracts, and both voice routes
+with an offline session exchange. No provider sign-ins, model calls or real calls. A scheduled
+contract failure opens one tracking issue until closed; runner and setup errors stay in Actions.
+GitHub may disable schedules after 60 days without repository activity; re-enable in Actions.
+
+To reproduce with a Hermes source tree and its Discord-enabled Python environment:
+`/path/to/hermes/.venv/bin/python -I -B tests/check_upstream.py /path/to/hermes`.

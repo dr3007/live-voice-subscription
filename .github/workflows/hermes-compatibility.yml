@@ -1,0 +1,84 @@
+name: Hermes compatibility
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: hermes-compatibility
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.repository == 'dr3007/live-voice-subscription' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [stable, main]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Resolve upstream commit
+        id: host
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ matrix.channel }}
+        run: |
+          set -euo pipefail
+          repo=repos/NousResearch/hermes-agent
+          ref=main
+          if [[ $CHANNEL == stable ]]; then
+            ref=$(gh api "$repo/releases/latest" --jq .tag_name)
+            [[ $ref =~ ^v?[0-9][a-zA-Z0-9._-]*$ ]]
+          fi
+          sha=$(gh api "$repo/commits/$ref" --jq .sha)
+          [[ $sha =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Testing $CHANNEL ($ref) at $sha" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: NousResearch/hermes-agent
+          ref: ${{ steps.host.outputs.sha }}
+          path: host
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.14'
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          enable-cache: false
+      - name: Build the locked host environment
+        working-directory: host
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ steps.host.outputs.sha }}"
+          python -m pm.build_env --source . --out .venv --extra discord
+      - name: Offline compatibility checks
+        run: env -i PATH="$PATH" HOME="$RUNNER_TEMP" host/.venv/bin/python -I -B tests/check_upstream.py host
+
+  alert:
+    # Never run upstream code with write permissions. One issue per unresolved incident.
+    needs: check
+    if: failure() && github.repository == 'dr3007/live-voice-subscription' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main' && github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      - name: Report contract failures only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          failures=$(gh api "$api/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --jq '.jobs[] | select(any(.steps[]?; .name=="Offline compatibility checks" and .conclusion=="failure")) | .name')
+          [[ -n $failures ]] || exit 0
+          title='Hermes voice compatibility check failed'
+          existing=$(gh api --paginate "$api/issues?state=open&per_page=100" --jq '.[] | select(.user.login=="github-actions[bot]" and .title=="Hermes voice compatibility check failed") | .number')
+          [[ -z $existing ]] || exit 0
+          gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body "Failed: $failures. Review the host SHAs and failing checks before upgrading: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. Close after verification."
