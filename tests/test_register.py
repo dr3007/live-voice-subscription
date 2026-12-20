@@ -1,4 +1,5 @@
 """Plugin registration on a Hermes without Discord support (fresh installs do not ship discord.py)."""
+import hermetic  # noqa: F401,I001  (isolated HOME: must come first)
 import importlib
 import sys
 import types

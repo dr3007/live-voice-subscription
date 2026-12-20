@@ -1,3 +1,4 @@
+import hermetic  # noqa: F401,I001  (isolated HOME: must come first)
 import unittest
 from aiohttp.test_utils import TestClient, TestServer
 from server import application

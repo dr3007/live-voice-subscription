@@ -1,3 +1,4 @@
+import hermetic  # noqa: F401,I001  (isolated HOME: must come first)
 import unittest
 from credential_contract import resolve_read_only
 

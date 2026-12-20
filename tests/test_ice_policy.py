@@ -1,3 +1,4 @@
+import hermetic  # noqa: F401,I001  (isolated HOME: must come first)
 import unittest
 from unittest.mock import patch
 from ice_policy import addresses, gather_scope

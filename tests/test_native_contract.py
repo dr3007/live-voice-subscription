@@ -1,3 +1,4 @@
+import hermetic  # noqa: F401,I001  (isolated HOME: must come first)
 import json
 import unittest
 from contextlib import contextmanager
