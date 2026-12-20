@@ -22,6 +22,9 @@ else:
 
 DELEGATION = ContextVar('native_sol_discord_delegation', default=None)
 FRAME_BYTES = 3840
+# ChatGPT delivers ~4 s of audio at once when a call starts; Grok paces in real time.
+# 30 s of 20 ms frames (~11.5 MB worst case) absorbs that burst without dropping the call.
+PLAYBACK_FRAMES = 1500
 ROOT = Path(__file__).resolve().parent
 
 
@@ -98,7 +101,7 @@ class Conversation:
         self.adapter=adapter;self.guild_id=guild_id;self.discord=discord
         self.process=None;self.reader=None;self.writer=None;self.notice=None;self.closed=False
         self.ready=asyncio.Event();self.stop=asyncio.Event()
-        self.outgoing=asyncio.Queue(maxsize=128);self.playback=queue.Queue(maxsize=100)
+        self.outgoing=asyncio.Queue(maxsize=128);self.playback=queue.Queue(maxsize=PLAYBACK_FRAMES)
         self.transcript=Transcript();self.seen=set();self.pending=None;self.delegation_task=None
         self.operator=None;self.channel=None;self.text_channel=None;self.source=None
         self.last_activity=time.monotonic();self.guard_time=0
@@ -223,7 +226,7 @@ class Conversation:
                 if kind=='audio':
                     self.guard();decoded=base64.b64decode(row['data'],validate=True);pcm.extend(decoded)
                     self.telemetry['output_bytes']+=len(decoded);self.mark('first_output_pcm');self.receipt()
-                    if len(pcm)>FRAME_BYTES*100:raise RuntimeError('live_output_overflow')
+                    if len(pcm)>FRAME_BYTES*PLAYBACK_FRAMES:raise RuntimeError('live_output_overflow')
                     while len(pcm)>=FRAME_BYTES:
                         try:self.playback.put_nowait(bytes(pcm[:FRAME_BYTES]))
                         except queue.Full:raise RuntimeError('live_output_overflow')
@@ -252,7 +255,9 @@ class Conversation:
                             self.delegation_task=asyncio.create_task(self.delegate(self.pending))
                     elif etype=='session.closed':self.stop.set();return
         except asyncio.CancelledError:raise
-        except Exception:self.stop.set()
+        except Exception as exc:
+            self.telemetry['error']=str(exc)[:100] if isinstance(exc,RuntimeError) else type(exc).__name__
+            self.stop.set()
 
     async def delegate(self,owned):
         try:

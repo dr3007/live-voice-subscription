@@ -217,3 +217,24 @@ class TranscriptTests(unittest.TestCase):
         self.assertLessEqual(sum(len(x) for _,x in t.turns),32768)
 
 if __name__=='__main__':unittest.main()
+
+
+class PlaybackBurstTests(unittest.IsolatedAsyncioTestCase):
+    async def test_chatgpt_start_burst_does_not_drop_the_call(self):
+        # ChatGPT sent ~200 x 20 ms frames in 0.1 s at call start; a 100-frame queue hung up.
+        adapter=NativeBase();c=Conversation(adapter,10,NS());c.bind();c.receipt=lambda *a,**k:None
+        frame=base64.b64encode(bytes(3840)).decode()
+        lines=[('{"kind":"audio","data":"%s"}\n'%frame).encode() for _ in range(250)]+[b'']
+        class Out:
+            async def readline(self):return lines.pop(0)
+        c.process=NS(stdout=Out())
+        await c.read()
+        self.assertEqual(c.playback.qsize(),250)
+        self.assertNotIn('error',c.telemetry)
+    async def test_read_failure_is_recorded(self):
+        adapter=NativeBase();c=Conversation(adapter,10,NS());c.bind();c.receipt=lambda *a,**k:None
+        class Out:
+            async def readline(self):return b'not json\n'
+        c.process=NS(stdout=Out())
+        await c.read()
+        self.assertTrue(c.stop.is_set());self.assertIn('error',c.telemetry)
