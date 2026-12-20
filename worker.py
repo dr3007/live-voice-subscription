@@ -16,6 +16,7 @@ from credential_reader import credential_reader as chatgpt_credentials, grok_cre
 from grok_provider import GrokProvider
 from ice_policy import install
 from provider import SubscriptionProvider
+from catalog import settings_file
 import telemetry
 
 
@@ -35,7 +36,7 @@ async def run(payload, timeline):
     else:
         provider = SubscriptionProvider(timed(chatgpt_credentials))
         timeline.provider = "chatgpt"
-    client_ice_mode = json.loads(Path(__file__).with_name("settings.json").read_text()).get("client_ice_mode", "direct")
+    client_ice_mode = json.loads(settings_file().read_text()).get("client_ice_mode", "direct")
     call = NativeCall(provider, timeline=timeline, client_ice_mode=client_ice_mode)
     async def watch_control():
         reader = asyncio.StreamReader()

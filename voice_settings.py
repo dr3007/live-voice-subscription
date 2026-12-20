@@ -12,15 +12,15 @@ import tempfile
 import threading
 
 if __package__:
-    from .catalog import PROVIDERS, SURFACES, catalog, describe, provider_for_model, provider_key, resolve_voice
+    from .catalog import settings_file, PROVIDERS, SURFACES, catalog, describe, provider_for_model, provider_key, resolve_voice
 else:
-    from catalog import PROVIDERS, SURFACES, catalog, describe, provider_for_model, provider_key, resolve_voice
+    from catalog import settings_file, PROVIDERS, SURFACES, catalog, describe, provider_for_model, provider_key, resolve_voice
 
 _LOCK = threading.Lock()
 
 
 def private_settings(root):
-    return json.loads((Path(root) / "settings.json").read_text())
+    return json.loads(settings_file(root).read_text())
 
 
 def _bridge_check(private, live):
@@ -51,7 +51,7 @@ def selections(root, config):
 
 
 def _write_private(root, updates):
-    path = Path(root) / "settings.json"
+    path = settings_file(root)
     data = json.loads(path.read_text())
     data.update(updates)
     fd, name = tempfile.mkstemp(prefix=".voice-settings-", dir=path.parent)

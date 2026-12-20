@@ -14,10 +14,10 @@ import sys
 import time
 
 if __package__:
-    from .catalog import DISPLAY_NAME, describe, provider_key, resolve_voice, runtime_python, state_dir
+    from .catalog import DISPLAY_NAME, describe, provider_key, resolve_voice, runtime_python, settings_file, state_dir
     from .discord_contract import contract_errors, verify_receiver
 else:
-    from catalog import DISPLAY_NAME, describe, provider_key, resolve_voice, runtime_python, state_dir
+    from catalog import DISPLAY_NAME, describe, provider_key, resolve_voice, runtime_python, settings_file, state_dir
     from discord_contract import contract_errors, verify_receiver
 
 DELEGATION = ContextVar('native_sol_discord_delegation', default=None)
@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parent
 
 def private_settings():
     try:
-        return json.loads((ROOT / 'settings.json').read_text())
+        return json.loads(settings_file(ROOT).read_text())
     except (OSError, ValueError):
         return {}
 
@@ -186,7 +186,7 @@ class Conversation:
             limit=65536,env={'HOME':str(Path.home()),'PATH':'/usr/bin:/bin','PYTHONDONTWRITEBYTECODE':'1'})
         self.writer=asyncio.create_task(self.write())
         self.reader=asyncio.create_task(self.read())
-        await self.send({'settings_path':str(root/'settings.json'),'instructions':instructions})
+        await self.send({'settings_path':str(settings_file(root)),'instructions':instructions})
         waiter=asyncio.create_task(self.stop.wait());ready=asyncio.create_task(self.ready.wait())
         try:
             await asyncio.wait({waiter,ready},timeout=38,return_when=asyncio.FIRST_COMPLETED)

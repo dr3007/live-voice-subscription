@@ -8,7 +8,7 @@ import sys
 import time
 from aiohttp import web
 
-from catalog import MODELS, PLUGIN_ID, VERSION, PROVIDERS
+from catalog import MODELS, PLUGIN_ID, VERSION, PROVIDERS, settings_file
 
 ROOT = Path(__file__).resolve().parent
 active = set()
@@ -217,7 +217,7 @@ def application(settings, startup_probe=None, signin_probe=None, prewarm=False):
 
 if __name__ == "__main__":
     from credential_reader import diagnostics, signin_check
-    settings = json.loads((ROOT / "settings.json").read_text())
+    settings = json.loads(settings_file().read_text())
     web.run_app(application(settings, diagnostics, signin_check, prewarm=settings.get("prewarm", True)),
                 host="127.0.0.1", port=settings["port"],
                 access_log=None, print=None)

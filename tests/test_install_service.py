@@ -1,4 +1,7 @@
 """install.py service step: the macOS LaunchAgent is unchanged, Linux gets an equivalent systemd user unit."""
+import os
+import json
+import argparse
 import importlib.util
 import plistlib
 import subprocess
@@ -51,7 +54,7 @@ class LinuxSystemdUnit(unittest.TestCase):
         self.assertIn(f'ExecStart="/home/u/.local/share/x/venv/bin/python" -B "{ROOT / "server.py"}"', text)
         for line in ("Restart=always", "RestartSec=10", "UMask=0077", "WantedBy=default.target",
                      'Environment="PATH=/usr/bin:/bin"', 'Environment="PYTHONNOUSERSITE=1"',
-                     f"StandardError=append:{ROOT / 'logs/stderr.log'}", f"WorkingDirectory={ROOT}"):
+                     f"StandardError=append:{inst.logs_dir() / 'stderr.log'}", f"WorkingDirectory={ROOT}"):
             self.assertIn(line, text.splitlines())
 
     def test_quoting_and_specifiers(self):
@@ -183,3 +186,70 @@ class StatusBeforeSetup(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SettingsSurviveReinstall(unittest.TestCase):
+    """`hermes plugins install --force` replaces the plugin folder; private settings must not live there."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self.tmp.name)
+        self.env = mock.patch.dict(os.environ, {"HOME": str(self.home)})
+        self.env.start()
+
+    def tearDown(self):
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def test_settings_and_logs_live_outside_the_plugin_folder(self):
+        inst = load_install()
+        state = self.home / ".local/state/live-voice-subscription"
+        self.assertEqual(inst.settings_file(), state / "settings.json")
+        self.assertEqual(inst.logs_dir(), state / "logs")
+        self.assertNotIn(ROOT, inst.settings_file().parents)
+
+    def test_written_settings_are_private_and_survive_folder_replacement(self):
+        inst = load_install()
+        path = inst.settings_file()
+        inst.write_private(path, {"port": 50111, "local_token": "x" * 43})
+        self.assertEqual(oct(path.stat().st_mode & 0o777), "0o600")
+        self.assertEqual(oct(path.parent.stat().st_mode & 0o777), "0o700")
+        with mock.patch.object(inst, "free_port", side_effect=AssertionError("must not create new settings")):
+            data = inst.settings_step(argparse.Namespace(migrate_from=None, port=None, runtime_python=None))
+        self.assertEqual((data["port"], data["local_token"]), (50111, "x" * 43))
+
+    def test_legacy_plugin_folder_copy_is_moved_on_first_use(self):
+        import catalog
+        legacy_root = self.home / "plugin"
+        legacy_root.mkdir()
+        (legacy_root / "settings.json").write_text('{"port": 50222, "local_token": "old"}')
+        with mock.patch.object(catalog, "PLUGIN_ROOT", legacy_root.resolve()):
+            path = catalog.settings_file()
+        self.assertEqual(json.loads(path.read_text())["port"], 50222)
+        self.assertEqual(oct(path.stat().st_mode & 0o777), "0o600")
+        self.assertTrue((legacy_root / "settings.json").exists(), "old copy is left for the running gateway")
+
+    def test_explicit_root_keeps_the_old_layout(self):
+        import catalog
+        self.assertEqual(catalog.settings_file(self.home / "x"), self.home / "x" / "settings.json")
+
+    def recover(self, live):
+        inst = load_install()
+        with mock.patch.object(inst, "hermes_bin", return_value="hermes"), \
+             mock.patch.object(inst, "run", return_value=ok(json.dumps(live))):
+            return inst.recover_from_hermes()
+
+    def test_upgrade_from_1_3_recovers_port_and_token_from_hermes(self):
+        token = "t" * 43
+        self.assertEqual(self.recover({"auth": "api_key", "base_url": "http://127.0.0.1:50202/v1", "api_key": token}),
+                         {"port": 50202, "local_token": token})
+
+    def test_recovery_refuses_anything_but_a_loopback_bridge(self):
+        token = "t" * 43
+        for live in ({"auth": "subscription", "base_url": "http://127.0.0.1:50202/v1", "api_key": token},
+                     {"auth": "api_key", "base_url": "https://api.openai.com/v1", "api_key": token},
+                     {"auth": "api_key", "base_url": "http://127.0.0.1.evil:50202/v1", "api_key": token},
+                     {"auth": "api_key", "base_url": "http://127.0.0.1:80/v1", "api_key": token},
+                     {"auth": "api_key", "base_url": "http://127.0.0.1:50202/v1", "api_key": "short"},
+                     {}):
+            self.assertIsNone(self.recover(live), live)

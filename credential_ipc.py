@@ -27,6 +27,7 @@ with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.St
     try:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         from native_contract import verify_native_contract
+        from catalog import settings_file
         try:
             from speech.voice import live as voice_live
         except ImportError:  # Hermes before the speech/ package move
@@ -46,7 +47,7 @@ if payload is None and "--wait" in argv:
 if payload is None:
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         try:
-            settings = json.loads(Path(__file__).with_name("settings.json").read_text())
+            settings = json.loads(settings_file().read_text())
             # Checked at the moment of use, so a config change while waiting is still caught.
             verify_native_contract(settings, voice_live)
             stage = "subscription_credential_unavailable"

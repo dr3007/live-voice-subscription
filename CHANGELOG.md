@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.1 — settings survive reinstalls
+
+- **Private settings and logs moved out of the plugin folder.** `hermes plugins install <url> --force` replaces
+  the whole plugin folder, which deleted `settings.json` (port, local token, Discord voice choice) and stopped
+  voice until the installer ran again. They now live in `~/.local/state/live-voice-subscription/` (`settings.json`
+  0600, `logs/`), next to the call receipts. An existing in-folder copy is copied there on first use.
+- **Upgrade recovery:** if the settings are missing (for example a `--force` upgrade from 1.3.0, which deletes
+  the old copy before the installer runs), `install.py` reuses the port and local token from Hermes's own
+  `voice.gpt_live` settings when they point at a loopback bridge, instead of minting new ones.
+- `install.py --check` and uninstall messages show the real settings path.
+
 ## 1.3.0 — Hermes v1.0.8, direct mobile media, Discord fixes and agent identity
 
 Verified on a real iPhone over 5G with Tailscale off (ChatGPT and Grok, including Hermes hand-offs) and in Discord voice channels.

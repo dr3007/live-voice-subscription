@@ -8,7 +8,8 @@ Stdlib only. Run it from the installed plugin directory:
     python3 ~/.hermes/plugins/live-voice-subscription/install.py --uninstall
 
 What it does (each step is skipped when already correct):
-  1. Creates private settings.json (random loopback port + random local token), or
+  1. Creates private settings (random loopback port + random local token) in
+     ~/.local/state/live-voice-subscription/settings.json, outside the plugin folder so reinstalls keep it, or
      migrates them from a previous install (--migrate-from) so apps keep working.
   2. Creates the helper Python runtime with uv from requirements.lock, unless
      --runtime-python points at an existing compatible one.
@@ -23,6 +24,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import secrets
 import shutil
 import socket
@@ -33,7 +35,7 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
-from catalog import DISPLAY_NAME, PLUGIN_ID, PROVIDERS, VERSION  # noqa: E402
+from catalog import DISPLAY_NAME, PLUGIN_ID, PROVIDERS, VERSION, copy_private, logs_dir, settings_file  # noqa: E402
 
 LABEL = "ai.hermes." + PLUGIN_ID
 HOME = Path.home()
@@ -73,24 +75,41 @@ def hermes_bin():
 
 
 def write_private(path, data):
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2) + "\n")
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
+    copy_private((json.dumps(data, indent=2) + "\n").encode(), path, replace=True)
+
+
+def recover_from_hermes():
+    """Port and local token from Hermes's own live-voice settings, when they point at a loopback bridge.
+
+    1.3.0 and older kept settings.json inside the plugin folder, and `hermes plugins install --force` deletes
+    that folder before this installer runs. Hermes still holds the port and token, so reuse them: the bridge
+    keeps its address and Hermes needs no new token. Only the Discord voice choice is lost."""
+    try:
+        live = json.loads(run([hermes_bin(), "config", "get", "voice.gpt_live", "--json"], check=False).stdout or "{}")
+    except (ValueError, OSError, SystemExit):
+        return None
+    match = re.fullmatch(r"http://127\.0\.0\.1:(\d{2,5})/v1/?", str(live.get("base_url") or ""))
+    token = live.get("api_key")
+    if live.get("auth") != "api_key" or not match or not isinstance(token, str) or len(token) < 32:
+        return None
+    port = int(match.group(1))
+    return {"port": port, "local_token": token} if 1024 <= port <= 65535 else None
 
 
 def settings_step(args):
-    path = ROOT / "settings.json"
+    path = settings_file()
     if path.exists():
         data = json.loads(path.read_text())
-        say("settings.json present (kept)")
+        say(f"settings present (kept): {path}")
     elif args.migrate_from:
         old = Path(args.migrate_from).expanduser() / "settings.json"
         data = json.loads(old.read_text())
         say(f"migrated port and token from {old.parent.name}")
+    elif (data := recover_from_hermes()) is not None:
+        say(f"recovered port {data['port']} and local token from Hermes's live-voice settings")
     else:
         data = {"port": args.port or free_port(), "local_token": secrets.token_urlsafe(32)}
-        say(f"created settings.json (port {data['port']})")
+        say(f"created settings (port {data['port']}): {path}")
     if data.get("discord_voice_provider") == "gpt-live":
         data["discord_voice_provider"] = "chatgpt"
     mode = data.get("client_ice_mode", "direct")
@@ -123,8 +142,8 @@ def runtime_step(args, data):
 
 
 def agent_step(python):
-    logs = ROOT / "logs"
-    logs.mkdir(mode=0o700, exist_ok=True)
+    logs = logs_dir()
+    logs.mkdir(mode=0o700, parents=True, exist_ok=True)
     plist = {
         "Label": LABEL,
         "ProgramArguments": [str(python), "-B", str(ROOT / "server.py")],
@@ -153,7 +172,7 @@ def _unit_quote(value):
 
 def unit_text(python):
     """The systemd user unit: the same program, environment, restart and logs as the macOS LaunchAgent."""
-    logs = ROOT / "logs"
+    logs = logs_dir()
     env = {"HOME": str(HOME), "HERMES_HOME": str(hermes_home()), "PATH": "/usr/bin:/bin",
            "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1"}
     return "\n".join([
@@ -181,8 +200,8 @@ def systemd_step(python):
     if run(["systemctl", "--user", "show-environment"], check=False).returncode != 0:
         sys.exit("Linux install needs a systemd user session (systemctl --user). Log in normally, or ask an "
                  "admin to run: loginctl enable-linger " + os.environ.get("USER", "<user>"))
-    logs = ROOT / "logs"
-    logs.mkdir(mode=0o700, exist_ok=True)
+    logs = logs_dir()
+    logs.mkdir(mode=0o700, parents=True, exist_ok=True)
     new = unit_text(python)
     active = run(["systemctl", "--user", "is-active", UNIT_NAME], check=False).stdout.strip() == "active"
     if UNIT.exists() and UNIT.read_text() == new and active:
@@ -216,7 +235,7 @@ def restart_service():
 def startup_check():
     """The bridge's one-time startup self-check, or None when the bridge cannot be asked."""
     try:
-        data = json.loads((ROOT / "settings.json").read_text())
+        data = json.loads(settings_file().read_text())
         request = urllib.request.Request(f"http://127.0.0.1:{data['port']}/status",
                                          headers={"Authorization": "Bearer " + data["local_token"]})
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -268,9 +287,9 @@ def hermes_step(args, data):
 
 
 def check(quiet=False):
-    path = ROOT / "settings.json"
+    path = settings_file()
     if not path.exists():
-        say("not installed: settings.json missing")
+        say(f"not installed: {path} missing")
         return 1
     data = json.loads(path.read_text())
     request = urllib.request.Request(f"http://127.0.0.1:{data['port']}/status",
@@ -305,7 +324,7 @@ def uninstall(args):
     run([hermes, "plugins", "disable", PLUGIN_ID], check=False)
     run([hermes, "config", "set", "voice.voice_chat_mode", "chained"], check=False)
     say("plugin disabled; Hermes voice mode set back to 'chained'. The runtime in "
-        f"{RUNTIME} and settings.json were kept; delete them manually if you want.")
+        f"{RUNTIME} and {settings_file()} were kept; delete them manually if you want.")
 
 
 def main():

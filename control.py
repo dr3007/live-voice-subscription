@@ -10,10 +10,10 @@ import urllib.request
 
 if __package__:
     from . import voice_settings
-    from .catalog import DISPLAY_NAME, PROVIDERS, VERSION, describe, provider_key, runtime_python
+    from .catalog import DISPLAY_NAME, PROVIDERS, VERSION, describe, provider_key, runtime_python, settings_file
 else:
     import voice_settings
-    from catalog import DISPLAY_NAME, PROVIDERS, VERSION, describe, provider_key, runtime_python
+    from catalog import DISPLAY_NAME, PROVIDERS, VERSION, describe, provider_key, runtime_python, settings_file
 
 ROOT = Path(__file__).resolve().parent
 SURFACE_WORDS = {"app": "desktop", "apps": "desktop", "desktop": "desktop", "mobile": "desktop", "phone": "desktop",
@@ -54,7 +54,7 @@ def status():
         current = {"error": str(exc) if isinstance(exc, ValueError) else type(exc).__name__}
     ok, live = bridge()
     signins = bridge("/signins", timeout=40)[1] if ok else {}
-    return {"plugin": DISPLAY_NAME, "version": VERSION, "installed": (ROOT / "settings.json").exists(),
+    return {"plugin": DISPLAY_NAME, "version": VERSION, "installed": settings_file(ROOT).exists(),
             "selection": current,
             "bridge": {"running": ok, "status": live if ok else None, "error": None if ok else live},
             "signins": signins if isinstance(signins, dict) else {}}

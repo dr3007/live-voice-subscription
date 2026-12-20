@@ -6,10 +6,11 @@ from here, so adding a voice or provider is a one-file change.
 """
 import os
 from pathlib import Path
+import tempfile
 
 PLUGIN_ID = "live-voice-subscription"
 DISPLAY_NAME = "Live Voice Subscription"
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 
 PROVIDERS = {
     "chatgpt": {
@@ -84,6 +85,49 @@ def hermes_home():
 
 def state_dir():
     return _home() / ".local/state" / PLUGIN_ID
+
+
+PLUGIN_ROOT = Path(__file__).resolve().parent
+
+
+def settings_file(root=None):
+    """Private settings (port, local token, Discord choice): kept in the state directory, outside the plugin
+    folder, because `hermes plugins install --force` replaces that folder. A copy left in the plugin folder by
+    1.3.0 or older is copied over on first use (the old file is left untouched). An explicit `root` other than
+    this plugin folder (tests, --migrate-from) keeps the old `<root>/settings.json` layout."""
+    if root is not None and Path(root).resolve() != PLUGIN_ROOT:
+        return Path(root) / "settings.json"
+    target = state_dir() / "settings.json"
+    legacy = PLUGIN_ROOT / "settings.json"
+    if not target.exists() and legacy.exists():
+        copy_private(legacy.read_bytes(), target)
+    return target
+
+
+def logs_dir():
+    return state_dir() / "logs"
+
+
+def copy_private(data, target, replace=False):
+    """Write bytes to a 0600 file in a 0700 directory, atomically. Without `replace`, an existing file wins."""
+    target = Path(target)
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(prefix=".settings-", dir=target.parent)
+    try:
+        with os.fdopen(fd, "wb") as out:
+            out.write(data)
+            out.flush()
+            os.fsync(out.fileno())
+        os.chmod(name, 0o600)
+        if replace:
+            os.replace(name, target)
+        else:
+            try:
+                os.link(name, target)
+            except FileExistsError:
+                pass
+    finally:
+        Path(name).unlink(missing_ok=True)
 
 
 def runtime_python(settings=None):

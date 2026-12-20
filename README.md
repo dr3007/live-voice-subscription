@@ -1,4 +1,4 @@
-# Live Voice Subscription 1.3.0
+# Live Voice Subscription 1.3.1
 
 [![tests](https://github.com/dr3007/live-voice-subscription/actions/workflows/tests.yml/badge.svg)](https://github.com/dr3007/live-voice-subscription/actions/workflows/tests.yml)
 
@@ -69,7 +69,7 @@ and is used for both providers.
 - A phone or other remote device reaches the bridge's media directly over WebRTC. The
   default `client_ice_mode` is `direct`: host candidates include LAN IPv4 and globally
   routable IPv6, with Google STUN for server-reflexive IPv4. Set `client_ice_mode` to
-  `tailnet` in the plugin's private `settings.json` to restrict phone media to loopback/Tailscale.
+  `tailnet` in the private `~/.local/state/live-voice-subscription/settings.json` to restrict phone media to loopback/Tailscale.
   The bridge's HTTP signaling listener remains bound to `127.0.0.1`; no firewall rule,
   port-forward or TURN server is used.
 
@@ -109,7 +109,8 @@ python3 ~/.hermes/plugins/live-voice-subscription/install.py --provider chatgpt 
 ```
 
 The installer is idempotent. It:
-1. Creates private `settings.json` (a random loopback port and local token; mode 0600).
+1. Creates private settings in `~/.local/state/live-voice-subscription/settings.json` (a random loopback port
+   and local token; mode 0600). They live outside the plugin folder, so `hermes plugins install --force` keeps them.
 2. Builds the helper runtime from the pinned `requirements.lock`, in `~/.local/share/live-voice-subscription`.
 3. Starts the bridge as a per-user service that starts at login and restarts if it crashes:
    - macOS: the LaunchAgent `ai.hermes.live-voice-subscription`.

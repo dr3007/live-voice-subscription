@@ -13,7 +13,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import aiohttp
 from aiortc import AudioStreamTrack, RTCConfiguration, RTCPeerConnection, RTCSessionDescription
-from catalog import PROVIDERS, provider_key, resolve_voice
+from catalog import PROVIDERS, provider_key, resolve_voice, settings_file
 from ice_policy import gather_scope, install
 
 HOLD_SECONDS = 4
@@ -21,7 +21,7 @@ HOLD_SECONDS = 4
 
 async def main(name):
     key = provider_key(name) or "chatgpt"
-    settings = json.loads((Path(__file__).resolve().parent / "settings.json").read_text())
+    settings = json.loads(settings_file().read_text())
     result = {"ok": False, "provider": key}
     install()
     peer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
