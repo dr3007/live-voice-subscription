@@ -8,7 +8,7 @@ from urllib.parse import urljoin, urlsplit
 import aiohttp
 from adapter import AdapterError
 from catalog import PROVIDERS
-from persona import identity_first
+from persona import identity_first, subscription_context
 
 CALL_URL = "https://chatgpt.com/backend-api/codex/realtime/calls?intent=quicksilver&architecture=avas"
 LIMIT = 262144
@@ -51,7 +51,7 @@ class SubscriptionProvider:
         instructions = identity_first(instructions)
         if len(instructions.encode()) > 16384:
             raise AdapterError("invalid_instructions")
-        self.persona_context = instructions or None
+        self.persona_context = subscription_context(session.get("instructions", "")) or None
         voice = session.get("audio", {}).get("output", {}).get("voice", "cove")
         if voice not in PROVIDERS["chatgpt"]["voices"]:
             raise AdapterError("unsupported_subscription_voice")

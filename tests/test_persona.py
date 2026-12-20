@@ -1,5 +1,5 @@
 import unittest
-from persona import agent_name, identity_first
+from persona import agent_name, identity_first, subscription_context
 
 HOST = ('You are Hermes, a calm and friendly voice assistant.\n\nResult policy: say it word for word.\n\n'
         '[Active agent identity]\nYou are the voice interface for the active agent/profile named "Iris". '
@@ -23,3 +23,17 @@ class PersonaTests(unittest.TestCase):
         out = identity_first(text)
         self.assertIn('[Other]\nkeep me', out)
         self.assertTrue(out.endswith('keep me'))
+
+    def test_subscription_context_drops_generic_script_keeps_rest(self):
+        text = ('You are Hermes, a calm voice.\n\nBackchannel policy: stay quiet.\n\nDelegation policy:\nall to Hermes\n\n'
+                'Hand every question to Hermes.\n\nHandle only the conversation itself.\n\nWhile Hermes works:\n- talk\n\n'
+                'Result policy: word for word.\n\n[Active agent identity]\nYou are the voice interface for the active agent/profile named "Iris".'
+                '\nThis is a Discord voice channel.')
+        out = subscription_context(text)
+        self.assertTrue(out.startswith('Your name is Iris.'))
+        for kept in ('Backchannel policy', 'Result policy', 'named "Iris"', 'Discord voice channel'):
+            self.assertIn(kept, out)
+        for dropped in ('You are Hermes, a calm', 'Delegation policy', 'Hand every question', 'Handle only', 'While Hermes works'):
+            self.assertNotIn(dropped, out)
+    def test_subscription_context_without_identity_is_untouched(self):
+        self.assertEqual(subscription_context('You are Hermes, a calm voice.'), 'You are Hermes, a calm voice.')

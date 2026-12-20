@@ -33,3 +33,19 @@ def identity_first(instructions):
             f'Introduce yourself as {name}. When the user says "{name}", they are talking to you. '
             f'Where the rules below say "Hermes", they mean the backend agent you hand tasks to.')
     return "\n\n".join(part for part in (lead, block, rest) if part)
+
+
+# Hermes's generic Live-API persona and delegation script. The subscription model already
+# has its own delegation prompt; feeding it this script as commentary made it greet
+# unprompted and delegate "who are you?" (measured 2026-12-20). Everything else is kept:
+# identity, backchannel/interruption/one-voice/result policies and user or surface extras.
+_GENERIC = ("You are Hermes, a calm", "Delegation policy:", "Hand every question",
+            "Handle only the conversation", "While Hermes works:")
+
+
+def subscription_context(instructions):
+    text = identity_first(instructions)
+    if not agent_name(text):
+        return text
+    parts = [part for part in text.split("\n\n") if not part.lstrip().startswith(_GENERIC)]
+    return "\n\n".join(parts)
