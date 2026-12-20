@@ -152,7 +152,7 @@ class ParallelStartTests(unittest.IsolatedAsyncioTestCase):
         client, channel = await self.offer()
         seen = []
         channel.on("message", lambda raw: seen.append(json.loads(raw)["type"]))
-        call = NativeCall(upstream)
+        call = NativeCall(upstream, client_ice_mode="tailnet")
         t0 = time.monotonic()
         with patch("aioice.ice.get_host_addresses", return_value=["127.0.0.1"]):
             answer = await call.start(client.localDescription.sdp, {})
@@ -172,7 +172,7 @@ class ParallelStartTests(unittest.IsolatedAsyncioTestCase):
         from adapter import NativeCall
         upstream = NativeAudioUpstream(delay=0.1, fail="grok_subscription_credential_required")
         client, _ = await self.offer()
-        call = NativeCall(upstream)
+        call = NativeCall(upstream, client_ice_mode="tailnet")
         reasons = []
         original = call.close
         async def close(reason="close_requested"):
@@ -192,7 +192,7 @@ class ParallelStartTests(unittest.IsolatedAsyncioTestCase):
     async def test_invalid_request_still_refused_before_answer(self):
         from adapter import AdapterError, NativeCall
         client, _ = await self.offer()
-        call = NativeCall(NativeAudioUpstream())
+        call = NativeCall(NativeAudioUpstream(), client_ice_mode="tailnet")
         with self.assertRaises(AdapterError), patch("aioice.ice.get_host_addresses", return_value=["127.0.0.1"]):
             await call.start(client.localDescription.sdp, {"bad": True})
         await client.close()

@@ -8,8 +8,8 @@ import json
 import time
 import uuid
 
-from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
-from ice_policy import gather_scope
+from aiortc import RTCConfiguration, RTCPeerConnection, RTCIceServer, RTCSessionDescription
+from ice_policy import STUN_URL, gather_scope
 from telemetry import NullTimeline
 
 
@@ -40,13 +40,18 @@ def context_frames(text, delegation=None, channel="speakable"):
 
 
 class NativeCall:
-    def __init__(self, upstream, timeline=None):
+    def __init__(self, upstream, timeline=None, client_ice_mode="direct"):
+        if client_ice_mode not in {"direct", "tailnet"}:
+            raise ValueError("invalid_client_ice_mode")
+        self.client_ice_mode = client_ice_mode
         self.upstream = upstream
         self.timeline = timeline or NullTimeline()
         self.last_role = None
         self.answered = set()
         self.id = "native_" + uuid.uuid4().hex
-        self.client = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+        self.client = RTCPeerConnection(RTCConfiguration(iceServers=[
+            RTCIceServer(urls=STUN_URL),
+        ] if client_ice_mode == "direct" else []))
         self.provider = RTCPeerConnection(RTCConfiguration(iceServers=[]))
         self.native_audio = getattr(upstream, "native_audio", False)
         self.events = None
@@ -150,7 +155,7 @@ class NativeCall:
                         await self.provider.setLocalDescription(offer)
                     answer = await self.upstream.start(self.provider.localDescription.sdp, session)
                     await self.provider.setRemoteDescription(RTCSessionDescription(answer, "answer"))
-                with gather_scope("client"):
+                with gather_scope("client", mode=self.client_ice_mode):
                     await self.client.setLocalDescription(await self.client.createAnswer())
             self.spawn(self.read())
             self.spawn(self.write())

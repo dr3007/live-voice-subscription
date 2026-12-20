@@ -1,4 +1,4 @@
-# Live Voice Subscription
+# Live Voice Subscription 1.3.0
 
 [![tests](https://github.com/dr3007/live-voice-subscription/actions/workflows/tests.yml/badge.svg)](https://github.com/dr3007/live-voice-subscription/actions/workflows/tests.yml)
 
@@ -66,9 +66,12 @@ and is used for both providers.
   - Grok: `hermes auth add xai-oauth --type oauth` (SuperGrok / X Premium).
   - Check with `hermes auth status`.
 - [`uv`](https://docs.astral.sh/uv/), used once to build the helper's private Python runtime.
-- A phone or other remote device reaches the bridge's media over **Tailscale**. This is by
-  design: the bridge never opens a public port. Without Tailscale the call sets up, but
-  then drops with "connection was lost". On the machine itself, nothing extra is needed.
+- A phone or other remote device reaches the bridge's media directly over WebRTC. The
+  default `client_ice_mode` is `direct`: host candidates include LAN IPv4 and globally
+  routable IPv6, with Google STUN for server-reflexive IPv4. Set `client_ice_mode` to
+  `tailnet` in the plugin's private `settings.json` to restrict phone media to loopback/Tailscale.
+  The bridge's HTTP signaling listener remains bound to `127.0.0.1`; no firewall rule,
+  port-forward or TURN server is used.
 
 ## Step 0: Hermes sign-in routes (pull before setting up the plugin)
 
@@ -150,8 +153,7 @@ Your port and token carry over, so the apps keep working.
 
 ## Security and privacy
 
-- The bridge listens only on `127.0.0.1` and requires a random bearer token for every request.
-- Media is restricted to loopback and Tailscale addresses on the app side. Provider media goes out over IPv4. No public listener is opened and no firewall rule is changed.
+- The bridge HTTP server listens only on `127.0.0.1` and requires a random bearer token for every request. WebRTC media may use public-capable ICE candidates in `direct` mode, but media is DTLS-SRTP encrypted and its session keys are negotiated through the authenticated signaling exchange; no TURN credentials are configured.
 - Credentials are read read-only through Hermes's own resolver, in a short-lived child process. They pass over private pipes, never through argv or logs. The plugin never refreshes or stores ChatGPT tokens. Grok tokens are refreshed by Hermes's own xAI resolver at call time.
 - No API-key fallback: if a sign-in is missing, the call fails closed with a clear error.
 - Audio and transcripts are not saved. Discord status receipts contain only byte counts and counters.

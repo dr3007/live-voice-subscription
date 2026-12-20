@@ -49,7 +49,7 @@ class SubscriptionProvider:
         payload = {
             "sdp": sdp,
             "session": {
-                "model": "gpt-live-1-codex", "instructions": instructions,
+                "model": "gpt-live-1.1-codex", "instructions": instructions,
                 "audio": {"output": {"voice": voice}},
                 "delegation": {"type": "client"},
             },

@@ -22,7 +22,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(catalog.resolve_voice("grok", "ARA"), "ara")
         self.assertEqual(catalog.resolve_voice("grok", "sol"), "eve")  # wrong provider's voice -> default
         self.assertEqual(catalog.provider_for_model("grok-voice-latest"), "grok")
-        self.assertEqual(catalog.MODELS, {"gpt-live-1-codex", "grok-voice-latest"})
+        self.assertEqual(catalog.MODELS, {"gpt-live-1.1-codex", "grok-voice-latest"})
 
     def test_runtime_python_prefers_explicit_then_legacy(self):
         self.assertEqual(str(catalog.runtime_python({"runtime_python": "/x/python"})), "/x/python")
@@ -41,7 +41,7 @@ class SettingsTests(unittest.TestCase):
         self.root = Path(self.tmp.name)
         (self.root / "settings.json").write_text(json.dumps({"port": 5555, "local_token": "t0k"}))
         self.config = {"voice": {"voice_chat_mode": "gpt-live", "gpt_live": {
-            "base_url": "http://127.0.0.1:5555/v1", "api_key": "t0k", "model": "gpt-live-1-codex", "voice": "sol"}}}
+            "base_url": "http://127.0.0.1:5555/v1", "api_key": "t0k", "model": "gpt-live-1.1-codex", "voice": "sol"}}}
 
     def load(self):
         return copy.deepcopy(self.config)
@@ -77,7 +77,7 @@ class SettingsTests(unittest.TestCase):
         self.config["voice"]["gpt_live"]["api_key"] = "someone-else"
         with self.assertRaises(ValueError):
             voice_settings.select(self.root, self.load, self.save, "desktop", "grok")
-        self.assertEqual(self.config["voice"]["gpt_live"]["model"], "gpt-live-1-codex")
+        self.assertEqual(self.config["voice"]["gpt_live"]["model"], "gpt-live-1.1-codex")
 
 
 class CommandTests(unittest.TestCase):

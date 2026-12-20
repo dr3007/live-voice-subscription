@@ -100,7 +100,7 @@ async def main():
         base='http://127.0.0.1:'+str(int(settings['port']))
         async with aiohttp.ClientSession(headers={'Authorization':'Bearer '+settings['local_token']},
                 trust_env=False,timeout=aiohttp.ClientTimeout(total=32)) as http:
-            with gather_scope('client'):await peer.setLocalDescription(await peer.createOffer())
+            with gather_scope('client', mode='tailnet'):await peer.setLocalDescription(await peer.createOffer())
             provider=provider_key(settings.get('discord_voice_provider','chatgpt')) or 'chatgpt'
             voice=resolve_voice(provider,settings.get('discord_voice'))
             body={'transport':{'type':'webrtc','sdp':peer.localDescription.sdp},

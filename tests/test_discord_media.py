@@ -22,7 +22,7 @@ class MediaTests(unittest.IsolatedAsyncioTestCase):
             if request.headers.get('Authorization')!='Bearer fixture':return web.json_response({},status=401)
             if self.busy:return web.json_response({'error':'voice_call_already_active'},status=409)
             body=await request.json();self.assertEqual(body['session']['audio']['output']['voice'],'sol')
-            self.provider=FixtureProvider();call=NativeCall(self.provider);self.calls.append(call)
+            self.provider=FixtureProvider();call=NativeCall(self.provider,client_ice_mode='tailnet');self.calls.append(call)
             return web.json_response(await call.start(body['transport']['sdp'],body['session']))
         app.router.add_post('/v1/live/sessions',start)
         self.runner=web.AppRunner(app);await self.runner.setup()
@@ -43,12 +43,13 @@ class MediaTests(unittest.IsolatedAsyncioTestCase):
     async def send(self,value):
         self.process.stdin.write((json.dumps(value)+'\n').encode());await self.process.stdin.drain()
     async def until(self,predicate):
+        seen=[]
         async with asyncio.timeout(12):
             while True:
                 line=await self.process.stdout.readline()
                 if not line:
-                    self.fail('worker exited: '+(await self.process.stderr.read()).decode()[:600])
-                value=json.loads(line)
+                    self.fail('worker exited: '+repr(seen)+' '+(await self.process.stderr.read()).decode()[:600])
+                value=json.loads(line);seen.append(value)
                 if predicate(value):return value
     async def test_real_media_delegation_result_and_cleanup(self):
         await self.launch()

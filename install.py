@@ -93,6 +93,10 @@ def settings_step(args):
         say(f"created settings.json (port {data['port']})")
     if data.get("discord_voice_provider") == "gpt-live":
         data["discord_voice_provider"] = "chatgpt"
+    mode = data.get("client_ice_mode", "direct")
+    if mode not in {"direct", "tailnet"}:
+        raise SystemExit("client_ice_mode must be 'direct' or 'tailnet'")
+    data["client_ice_mode"] = mode
     if args.runtime_python:
         data["runtime_python"] = str(Path(args.runtime_python).expanduser())
     write_private(path, data)
@@ -248,6 +252,7 @@ def hermes_step(args, data):
     spec = PROVIDERS[provider]
     values = {
         "voice.voice_chat_mode": "gpt-live",
+        "voice.gpt_live.auth": "api_key",
         "voice.gpt_live.base_url": f"http://127.0.0.1:{data['port']}/v1",
         "voice.gpt_live.api_key": data["local_token"],
         "voice.gpt_live.model": spec["model"],

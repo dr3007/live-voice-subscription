@@ -10,6 +10,7 @@ import json
 import sys
 import time
 from adapter import AdapterError, NativeCall
+from pathlib import Path
 import credential_reader
 from credential_reader import credential_reader as chatgpt_credentials, grok_credential_reader
 from grok_provider import GrokProvider
@@ -34,8 +35,32 @@ async def run(payload, timeline):
     else:
         provider = SubscriptionProvider(timed(chatgpt_credentials))
         timeline.provider = "chatgpt"
-    call = NativeCall(provider, timeline=timeline)
+    client_ice_mode = json.loads(Path(__file__).with_name("settings.json").read_text()).get("client_ice_mode", "direct")
+    call = NativeCall(provider, timeline=timeline, client_ice_mode=client_ice_mode)
+    async def watch_control():
+        reader = asyncio.StreamReader()
+        protocol = asyncio.StreamReaderProtocol(reader)
+        transport, _ = await asyncio.get_running_loop().connect_read_pipe(lambda: protocol, sys.stdin)
+        try:
+            while not call.closed:
+                line = await reader.readline()
+                if not line:
+                    return
+                if len(line) > 4096:
+                    await call.close("invalid_control_frame")
+                    return
+                try:
+                    command = json.loads(line)
+                except json.JSONDecodeError:
+                    await call.close("invalid_control_frame")
+                    return
+                if isinstance(command, dict) and command.get("kind") == "close":
+                    await call.close("close_requested")
+                    return
+        finally:
+            transport.close()
     try:
+        close_watch = asyncio.create_task(watch_control())
         answer = await call.start(payload["transport"]["sdp"], payload["session"])
         timeline.mark("answer_ready")
         print(json.dumps(answer), flush=True)

@@ -9,7 +9,7 @@ from pathlib import Path
 
 PLUGIN_ID = "live-voice-subscription"
 DISPLAY_NAME = "Live Voice Subscription"
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 
 PROVIDERS = {
     "chatgpt": {
@@ -17,7 +17,7 @@ PROVIDERS = {
         "engine": "GPT-Live",
         "subscription": "ChatGPT Plus / Pro sign-in (openai-codex)",
         "credential": "openai-codex",
-        "model": "gpt-live-1-codex",
+        "model": "gpt-live-1.1-codex",
         "voices": ("sol", "arbor", "breeze", "cove", "ember", "juniper", "maple", "spruce", "vale"),
         "default_voice": "sol",
     },

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0 — Hermes v1.0.8 and direct mobile media
+
+- **Hermes v1.0.8 contract:** validate the real `voice_section` / `live_auth` API-key path, call through `open_credentialed_url`, and keep the probe fail-closed with network blocked and synthetic fixture credentials.
+- **Session release:** authenticated `POST /v1/live/sessions/{id}/close` is idempotent and stops the matching worker.
+- **Direct phone ICE:** default client mode advertises LAN and globally routable IPv6 hosts and uses Google STUN for server-reflexive IPv4. `tailnet` remains configurable. No TURN, firewall changes or port forwarding.
+- **ChatGPT model:** upstream subscription calls now request `gpt-live-1.1-codex`, matching Hermes v1.0.8's native subscription model (was `gpt-live-1-codex`).
+- **Auth selection:** installer explicitly sets `voice.gpt_live.auth: api_key` so the local loopback bridge is selected instead of a native provider credential.
+- **Security:** bridge HTTP remains loopback-only; the remote media path is WebRTC DTLS-SRTP, with keys negotiated by the authenticated loopback HTTPS-style signaling call.
+
 ## 1.2.0 — Linux
 
 - **Linux support:** `install.py` now runs on Linux too. The bridge runs as a systemd user service

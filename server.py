@@ -12,6 +12,7 @@ from catalog import MODELS, PLUGIN_ID, VERSION, PROVIDERS
 
 ROOT = Path(__file__).resolve().parent
 active = set()
+call_ids = {}
 lock = asyncio.Lock()
 jobs = set()
 # One pre-started worker ("spare") so a call skips process start, imports and the
@@ -97,6 +98,9 @@ async def supervise(proc):
         await proc.wait()
     finally:
         active.discard(proc)
+        for ident, current in tuple(call_ids.items()):
+            if current is proc:
+                call_ids.pop(ident, None)
 
 
 def application(settings, startup_probe=None, signin_probe=None, prewarm=False):
@@ -157,7 +161,6 @@ def application(settings, startup_probe=None, signin_probe=None, prewarm=False):
             try:
                 proc.stdin.write(json.dumps(body).encode() + b"\n")
                 await proc.stdin.drain()
-                proc.stdin.close()
                 raw = await asyncio.wait_for(proc.stdout.readline(), 28)
                 result = json.loads(raw)
                 if "error" in result:
@@ -169,6 +172,9 @@ def application(settings, startup_probe=None, signin_probe=None, prewarm=False):
                 task = asyncio.create_task(supervise(proc))
                 jobs.add(task)
                 task.add_done_callback(jobs.discard)
+                ident = str((result.get("session") or {}).get("id") or "")
+                if ident and len(ident) <= 256:
+                    call_ids[ident] = proc
                 return web.json_response(result)
             except BaseException as exc:
                 await stop(proc)
@@ -176,6 +182,20 @@ def application(settings, startup_probe=None, signin_probe=None, prewarm=False):
                 if isinstance(exc, asyncio.CancelledError):
                     raise
                 return web.json_response({"error": "native_voice_start_failed"}, status=502)
+
+    async def close_session(request):
+        ident = request.match_info["session_id"]
+        proc = call_ids.pop(ident, None)
+        if proc is not None:
+            try:
+                proc.stdin.write(b'{"kind":"close"}\n')
+                await proc.stdin.drain()
+                await asyncio.wait_for(proc.wait(), 4)
+            except (BrokenPipeError, ConnectionResetError, TimeoutError):
+                await stop(proc)
+            active.discard(proc)
+        # Unknown/already-finished ids are successful no-ops, as native release is best-effort.
+        return web.json_response({"closed": True})
 
     async def cleanup(app):
         recycler = app.get("recycler")
@@ -190,6 +210,7 @@ def application(settings, startup_probe=None, signin_probe=None, prewarm=False):
     app.router.add_get("/status", status)
     app.router.add_get("/signins", signins)
     app.router.add_post("/v1/live/sessions", session)
+    app.router.add_post("/v1/live/sessions/{session_id}/close", close_session)
     app.on_cleanup.append(cleanup)
     return app
 

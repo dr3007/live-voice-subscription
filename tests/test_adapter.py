@@ -71,7 +71,7 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
             self.audio_task = asyncio.create_task(receive())
 
         self.provider = FixtureProvider()
-        self.call = NativeCall(self.provider)
+        self.call = NativeCall(self.provider, client_ice_mode="tailnet")
 
     async def asyncTearDown(self):
         await asyncio.wait_for(self.call.close(), 8)
@@ -94,6 +94,10 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         await self.connected()
         await asyncio.wait_for(self.audio_received.wait(), 3)
         await asyncio.wait_for(self.provider.audio_received.wait(), 3)
+        self.channel.send(json.dumps({"type": "session.input_audio.mute"}))
+        self.channel.send(json.dumps({"type": "session.input_audio.unmute"}))
+        await asyncio.sleep(.05)
+        self.assertTrue(self.provider.sent.empty())  # mic track mute is handled client-side
         await self.provider.inbound.put({"type": "input_transcript.added", "item": {"text": "Say hello"}})
         frame = await asyncio.wait_for(self.frames.get(), 1)
         self.assertEqual(frame["type"], "session.input_transcript.delta")

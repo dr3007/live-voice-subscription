@@ -135,6 +135,41 @@ class GrokTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.provider.output.buffer, b'')
         self.assertEqual(self.http.socket.sent[-1]['audio_end_ms'], 20)
 
+    async def test_mute_unmute_and_delegation_translation_through_grok_adapter(self):
+        client = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+        client.addTrack(AudioStreamTrack())
+        channel = client.createDataChannel("oai-events")
+        frames = asyncio.Queue()
+        channel.on("message", lambda raw: frames.put_nowait(json.loads(raw)))
+        call = NativeCall(self.provider, client_ice_mode="tailnet")
+        try:
+            with patch("aioice.ice.get_host_addresses", return_value=["127.0.0.1"]):
+                await client.setLocalDescription(await client.createOffer())
+                answer = await call.start(client.localDescription.sdp, {"audio": {"output": {"voice": "eve"}}})
+            await client.setRemoteDescription(RTCSessionDescription(answer["transport"]["sdp"], "answer"))
+            self.assertEqual((await asyncio.wait_for(frames.get(), 2))["type"], "session.started")
+            channel.send(json.dumps({"type": "session.input_audio.mute"}))
+            channel.send(json.dumps({"type": "session.input_audio.unmute"}))
+            ident = "grok-delegation-fixture"
+            item = {"type": "function_call", "name": "hermes_request", "call_id": ident}
+            self.http.socket.feed({"type": "response.done", "response": {"status": "completed", "output": [item]}})
+            event = await asyncio.wait_for(frames.get(), 2)
+            self.assertEqual(event["type"], "session.delegation.created")
+            self.assertEqual(event["delegation"]["id"], ident)
+            channel.send(json.dumps({"type": "session.commentary.append", "delegation_id": ident,
+                                     "content": "Grok fixture result"}))
+            async with asyncio.timeout(2):
+                while not any(frame.get("type") == "conversation.item.create" for frame in self.http.socket.sent):
+                    await asyncio.sleep(.01)
+            result = next(frame["item"] for frame in reversed(self.http.socket.sent)
+                          if frame.get("type") == "conversation.item.create")
+            self.assertEqual(result["type"], "function_call_output")
+            self.assertEqual(result["call_id"], ident)
+            self.assertEqual(result["output"], "Grok fixture result")
+        finally:
+            await call.close()
+            await client.close()
+
     async def test_audio_bounds_and_clock(self):
         playback = Playback()
         with self.assertRaises(Exception): playback.append('!invalid!')
@@ -160,7 +195,7 @@ class GrokTests(unittest.IsolatedAsyncioTestCase):
                         if any(bytes(frame.planes[0])):
                             heard.set()
                 readers.append(asyncio.create_task(listen()))
-            call = NativeCall(self.provider)
+            call = NativeCall(self.provider, client_ice_mode="tailnet")
             try:
                 await client.setLocalDescription(await client.createOffer())
                 answer = await call.start(client.localDescription.sdp, {})
