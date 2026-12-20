@@ -4,6 +4,7 @@ Pure data and pure functions: no network, no credentials, no Hermes imports.
 Every other module (broker, workers, settings page, /livevoice command) reads
 from here, so adding a voice or provider is a one-file change.
 """
+import hashlib
 import os
 from pathlib import Path
 import tempfile
@@ -102,6 +103,15 @@ def settings_file(root=None):
     if not target.exists() and legacy.exists():
         copy_private(legacy.read_bytes(), target)
     return target
+
+
+def code_fingerprint(root=None):
+    """Short hash of the plugin's Python files. The bridge reports the one it started with; the plugin compares it
+    with the files now installed to tell that an update has not reached the running bridge yet."""
+    digest = hashlib.sha256()
+    for path in sorted(Path(root or PLUGIN_ROOT).glob("*.py")):
+        digest.update(path.name.encode() + b"\0" + path.read_bytes() + b"\0")
+    return digest.hexdigest()[:16]
 
 
 def logs_dir():

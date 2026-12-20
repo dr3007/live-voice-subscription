@@ -14,6 +14,7 @@ the bridge logs live in `~/.local/state/live-voice-subscription/`, outside the p
 reinstall keeps them (1.3.1 and newer). Upgrading from 1.3.0 or older: the reinstall removes the old in-folder
 `settings.json`, and the installer recovers the port and local token from Hermes's own live-voice settings, so
 the bridge keeps its address. Only the Discord voice choice resets; set it again with `/livevoice discord ...`.
+After later updates the plugin restarts the bridge onto the new code by itself (only when no call is active).
 The installer also refreshes the helper runtime and LaunchAgent (macOS) or systemd user service (Linux). It
 writes these Hermes values:
 

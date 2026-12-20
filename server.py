@@ -8,7 +8,9 @@ import sys
 import time
 from aiohttp import web
 
-from catalog import MODELS, PLUGIN_ID, VERSION, PROVIDERS, settings_file
+from catalog import MODELS, PLUGIN_ID, VERSION, PROVIDERS, code_fingerprint, settings_file
+
+BUILD = code_fingerprint()
 
 ROOT = Path(__file__).resolve().parent
 active = set()
@@ -124,7 +126,7 @@ def application(settings, startup_probe=None, signin_probe=None, prewarm=False):
     app.on_startup.append(startup)
 
     async def status(request):
-        return web.json_response({"plugin": PLUGIN_ID, "version": VERSION, "active_calls": len(active),
+        return web.json_response({"plugin": PLUGIN_ID, "version": VERSION, "build": BUILD, "active_calls": len(active),
                                   "available_backends": [p["credential"] for p in PROVIDERS.values()],
                                   "retry_policy": "none", "api_key_fallback": False,
                                   "call_duration_limit_seconds": None,

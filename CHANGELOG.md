@@ -13,7 +13,12 @@
 - **macOS reload race fixed:** the installer waits for the old LaunchAgent to unload before loading the new one
   and retries, instead of failing with `launchctl bootstrap ... 5: Input/output error` (which left the bridge
   stopped).
-- Tests run with an isolated HOME, so the suite never touches a real install.
+- **Updates reach the running bridge by themselves.** The bridge reports a build fingerprint of its code; when
+  Hermes loads the plugin and the installed files differ (for example after `hermes plugins install --force`),
+  the plugin restarts the bridge service (`launchctl kickstart` / `systemctl --user restart`), never during an
+  active call (it waits for the call to end, up to 30 minutes). First-time loading of the service stays with
+  `install.py`. Set `LVS_NO_AUTO_RESTART=1` to opt out.
+- Tests run with an isolated HOME and cannot restart a real bridge service.
 
 ## 1.3.0 — Hermes v1.0.8, direct mobile media, Discord fixes and agent identity
 

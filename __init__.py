@@ -32,3 +32,9 @@ def register(ctx):
                                  setup, run, description=USAGE)
     except Exception:  # Controls are optional; never block the Discord extension.
         logging.getLogger(__name__).warning("Live Voice Subscription controls unavailable", exc_info=True)
+    try:
+        from .control import bridge
+        from .service import refresh_in_background
+        refresh_in_background(bridge)  # after an update, move the bridge onto the new code
+    except Exception:
+        logging.getLogger(__name__).debug("Live Voice Subscription update check unavailable", exc_info=True)
