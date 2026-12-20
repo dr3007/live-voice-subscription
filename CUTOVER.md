@@ -9,8 +9,12 @@ hermes plugins install https://github.com/dr3007/live-voice-subscription --force
 python3 ~/.hermes/plugins/live-voice-subscription/install.py --provider chatgpt   # or grok
 ```
 
-Then restart the Hermes gateway (`/restart`). The installer keeps your existing `settings.json`, refreshes the
-helper runtime and LaunchAgent (macOS) or systemd user service (Linux), and writes these Hermes values:
+Then restart the Hermes gateway (`/restart`). A `--force` reinstall from GitHub replaces the plugin folder,
+including its private `settings.json`. The installer then creates a new one with a fresh port and local token and
+writes the matching Hermes values, so voice keeps working, but your Discord voice choice resets to the default.
+To keep it, copy `~/.hermes/plugins/live-voice-subscription/settings.json` aside before reinstalling and put it
+back (mode 600) before running `install.py`. The installer also refreshes the helper runtime and LaunchAgent
+(macOS) or systemd user service (Linux). It writes these Hermes values:
 
 ```bash
 hermes config set voice.voice_chat_mode gpt-live
